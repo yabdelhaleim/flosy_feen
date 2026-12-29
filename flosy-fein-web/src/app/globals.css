@@ -1,69 +1,76 @@
 @import "tailwindcss";
 
 :root {
-  --primary-green: #C4FF00;
-  --secondary-green: #B8FF00;
-  --primary-orange: #C4FF00;
-  --orange-hover: #D4FF33;
-  --bg-light: #050505;
-  --card-white: #111111;
-  --text-dark: #FFFFFF;
-  --text-muted: #888888;
-  --border-subtle: #222222;
-  --border-active: #C4FF00;
+  --bg-base: #050505;
+  --bg-surface: #141414;
+  --bg-elevated: #1D1D1D;
+  --border-subtle: #2A2A2A;
+  --border-strong: #3A3A3A;
+  --volt: #C4FF00;
+  --volt-hover: #D4FF33;
+  --text-primary: #FFFFFF;
+  --text-muted: #9A9A9A;
 }
 
 body {
   background-color: #050505;
   color: #FFFFFF;
-  font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+  font-family: 'Cairo', 'Space Grotesk', system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
 
-/* الكروت الداكنة الفخمة */
-.fintech-clean-card {
-  background: #111111;
-  border: 1px solid #222222;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-  border-radius: 1.25rem;
+.font-display {
+  font-family: 'Cairo', 'Space Grotesk', sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-/* كارت الرصيد الأسود بإضاءة نيون */
-.hero-balance-card {
-  background: linear-gradient(145deg, #111111 0%, #161616 60%, #0D0D0D 100%);
+/* كارت أساسي واضح ومرتفع عن الخلفية */
+.fintech-clean-card {
+  background: #141414;
   border: 1px solid #2A2A2A;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  border-radius: 1.35rem;
+}
+
+/* كارت مميز بلمسة نيون */
+.hero-balance-card {
+  background: linear-gradient(145deg, #181818 0%, #111111 100%);
+  border: 1px solid #333333;
   border-radius: 1.5rem;
-  box-shadow: 0 12px 30px -6px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.75);
   position: relative;
   overflow: hidden;
 }
 
-/* زر الإجراء الأساسي النيون */
+/* زر الإجراء الأساسي النيون — نص أسود داكن واضح 100% */
 .btn-primary-orange {
   background-color: #C4FF00;
   color: #050505;
   font-weight: 900;
   border-radius: 1rem;
   transition: all 0.2s ease;
-  box-shadow: 0 6px 20px -4px rgba(196, 255, 0, 0.35);
+  box-shadow: 0 6px 22px -4px rgba(196, 255, 0, 0.35);
 }
 .btn-primary-orange:hover {
   background-color: #D4FF33;
   transform: translateY(-1px);
-  box-shadow: 0 8px 24px -4px rgba(196, 255, 0, 0.5);
+  box-shadow: 0 8px 26px -4px rgba(196, 255, 0, 0.5);
 }
 .btn-primary-orange:active {
   transform: translateY(1px);
 }
 
-/* حقول الإدخال الداكنة */
+/* حقول إدخال واضحة جداً */
 .clean-input {
-  background: #050505;
-  border: 1.5px solid #2A2A2A;
+  background: #0B0B0B;
+  border: 1.5px solid #2E2E2E;
   border-radius: 1rem;
   transition: all 0.2s ease;
   color: #FFFFFF;
+}
+.clean-input::placeholder {
+  color: #777777;
 }
 .clean-input:focus {
   outline: none;

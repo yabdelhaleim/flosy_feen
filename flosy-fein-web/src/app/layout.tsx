@@ -5,12 +5,12 @@ import OnboardingSlider from "@/components/OnboardingSlider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "فلوسي فين؟ - اعرف فلوسك قبل ما تروح",
-  description: "تطبيق مالي ذكي لإدارة المصروفات ومتابعة الأقساط الشهرية بهوية مصرية حديثة",
+  title: "فلوسي فين؟ — تحكم في فلوسك وأهدافك",
+  description: "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بتصميم عصري",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "فلوسي فين",
   },
 };
@@ -34,12 +34,12 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700;800&family=Lemonada:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap"
           rel="stylesheet"
         />
         <link rel="manifest" href="/manifest.json" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <script
           dangerouslySetInnerHTML={{
             __html: `

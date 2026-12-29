@@ -4,37 +4,33 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { dashboardApi, getUser, profileApi } from "@/lib/api";
+import { dashboardApi, goalApi, getUser, profileApi } from "@/lib/api";
 import {
   Wallet,
-  ArrowUpRight,
-  ArrowDownRight,
-  Clock,
   Pencil,
   Bell,
-  ChevronLeft,
-  ChevronRight,
   Calendar,
   User,
   Smartphone,
   X,
   CheckCircle2,
-  AlertTriangle,
-  Sparkles,
+  Target,
+  ArrowUpRight,
+  ChevronLeft,
+  Flame,
 } from "lucide-react";
 
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
+  const [goalStats, setGoalStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<"both" | "installments" | "expenses">("both");
 
-  // نافذة الإشعارات
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState(false);
 
-  // نافذة تعديل المرتب
   const [showSalaryModal, setShowSalaryModal] = useState(false);
   const [newSalary, setNewSalary] = useState("");
   const [newSalaryDay, setNewSalaryDay] = useState("25");
@@ -45,7 +41,6 @@ export default function DashboardPage() {
       alert("المتصفح الحالي لا يدعم إشعارات سطح المكتب/الموبايل.");
       return;
     }
-
     try {
       const permission = await Notification.requestPermission();
       if (permission === "granted") {
@@ -54,7 +49,7 @@ export default function DashboardPage() {
           body: "تم تفعيل الإشعارات بنجاح! سننبهك قبل ميعاد كل قسط بيومين.",
           icon: "/icons/icon-192.png",
         });
-        alert("تم تفعيل الإشعارات بنجاح! تم إرسال إشعار تجريبي 🔔");
+        alert("تم تفعيل الإشعارات بنجاح! 🔔");
       } else {
         alert("تم رفض إذن الإشعارات من إعدادات المتصفح.");
       }
@@ -72,14 +67,14 @@ export default function DashboardPage() {
       }
       setUser(currentUser);
 
-      const data = await dashboardApi.getSummary();
+      const [data, goalsRes] = await Promise.all([
+        dashboardApi.getSummary(),
+        goalApi.getDashboard().catch(() => null),
+      ]);
       setSummary(data);
-      if (data?.salary?.amount) {
-        setNewSalary(data.salary.amount.toString());
-      }
-      if (data?.salary?.day) {
-        setNewSalaryDay(data.salary.day.toString());
-      }
+      setGoalStats(goalsRes);
+      if (data?.salary?.amount) setNewSalary(data.salary.amount.toString());
+      if (data?.salary?.day) setNewSalaryDay(data.salary.day.toString());
     } catch (err) {
       console.error(err);
     } finally {
@@ -110,17 +105,19 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 min-h-[500px] select-none">
+      <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-6 select-none">
         <Image
           src="/logo.jpg"
           alt="فلوسي فين؟"
-          width={120}
-          height={120}
-          className="w-28 h-28 rounded-3xl object-contain drop-shadow-xl mb-5 animate-pulse"
+          width={96}
+          height={96}
+          className="w-24 h-24 rounded-3xl object-cover border border-[#2A2A2A] mb-4 animate-pulse"
           priority
         />
-        <div className="w-8 h-8 border-3 border-[#C4FF00] border-t-[#FF6B16] rounded-full animate-spin mb-3"></div>
-        <p className="text-sm font-extrabold text-[#C4FF00]">جاري تحميل فلوسك...</p>
+        <div className="w-8 h-8 border-2 border-[#222222] border-t-[#C4FF00] rounded-full animate-spin mb-3" />
+        <p className="text-xs font-extrabold tracking-widest text-[#C4FF00] uppercase">
+          LOADING DASHBOARD...
+        </p>
       </div>
     );
   }
@@ -137,235 +134,190 @@ export default function DashboardPage() {
   }
 
   const comparisonPercent = summary?.expenses?.comparison_percentage ?? 12;
-  const isHigher = comparisonPercent >= 0;
   const upcomingItem = summary?.upcoming_installments?.[0];
+  const todayGoalTasksCount = goalStats?.today_tasks?.length ?? 0;
+  const streakDays = goalStats?.stats?.streak ?? 0;
 
   return (
-    <div className="flex-1 flex flex-col bg-[#050505] min-h-screen pb-10 select-none">
-      {/* 1. الترويسة الخضراء الداكنة (#064C3B) كما في الصورة المرجعية */}
-      <div className="bg-[#050505] text-white pt-4 pb-8 px-5 border-b border-[#1A1A1A]">
-        <div className="flex justify-between items-center">
-          {/* جرس الإشعارات مع بادج التنبيه الأحمر */}
+    <div className="flex-1 flex flex-col bg-[#050505] text-white min-h-screen pb-28 px-4 pt-5 space-y-4 select-none relative overflow-hidden">
+      {/* خطوط نيون ديكورية خفيفة */}
+      <div className="pointer-events-none fixed top-20 -left-12 w-48 h-[1px] bg-[#C4FF00]/30 rotate-[25deg]" />
+
+      {/* 1. الهيدر العلوي الواضح */}
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-[10px] font-bold tracking-[0.22em] text-[#C4FF00] uppercase">
+            FLOSY FEEN · OVERVIEW
+          </p>
+          <h1 className="text-2xl font-black text-white mt-0.5">
+            أهلاً، <span className="text-[#C4FF00]">{user?.name?.split(" ")[0] || "يوسف"}</span> 👋
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2">
           <button
             onClick={() => setShowNotificationsModal(true)}
-            className="w-10 h-10 rounded-full bg-[#111111]/10 flex items-center justify-center text-white relative hover:bg-[#111111]/20 transition-colors"
-            title="الإشعارات والتنبيهات"
+            className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white relative hover:border-[#C4FF00] transition-colors"
+            title="الإشعارات"
           >
-            <Bell className="w-5 h-5 stroke-[2.2]" />
-            <span className="absolute top-2 right-2 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center ring-2 ring-[#064C3B]">
+            <Bell className="w-4.5 h-4.5" />
+            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#C4FF00] text-[#050505] text-[10px] font-black rounded-full flex items-center justify-center">
               2
             </span>
           </button>
 
-          {/* التحية والاسم في المنتصف */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xl">👋</span>
-            <span className="text-base font-bold text-white tracking-tight">
-              مرحباً، {user?.name?.split(" ")[0] || "أحمد"}
-            </span>
-          </div>
-
-          {/* أيقونة الحساب الدائرية البيضاء */}
           <Link
             href="/profile"
-            className="w-10 h-10 rounded-full bg-[#111111] text-[#C4FF00] flex items-center justify-center shadow-sm hover:bg-[#161616] transition-colors"
+            className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-[#C4FF00] hover:border-[#C4FF00] transition-colors"
           >
-            <User className="w-5 h-5 stroke-[2.5]" />
+            <User className="w-4.5 h-4.5" />
           </Link>
         </div>
       </div>
 
-      {/* 2. الحاوية البيضاء المنحنية الرئيسية */}
-      <div className="flex-1 bg-[#050505] -mt-5 rounded-t-[2.2rem] pt-3 px-4 space-y-3.5 z-10">
-        {/* شريط الشهر والتقويم */}
-        <div className="bg-[#111111] border border-[#222222] rounded-2xl py-2 px-4 flex items-center justify-between text-xs font-bold text-white shadow-xs">
-          <button className="p-1 text-[#888888] hover:text-[#C4FF00]">
-            <ChevronRight className="w-4 h-4" />
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-extrabold tracking-wide">
-              {summary?.month ? `مايو 2025` : "الشهر الحالي"}
-            </span>
+      {/* 2. كارت الصافي المتبقي (Hero Balance Card) — التصميم الضخم الواضح */}
+      <div className="bg-[#141414] border border-[#2E2E2E] rounded-3xl p-5 shadow-2xl relative overflow-hidden">
+        <div className="absolute top-0 right-0 left-0 h-1 bg-[#C4FF00]" />
+        <div className="flex justify-between items-start mb-3">
+          <div>
+            <span className="text-xs font-bold text-[#9A9A9A] block">المتبقي من المرتب</span>
+            <p className="text-[11px] font-bold text-[#C4FF00] mt-0.5">{remainingLabel}</p>
           </div>
-
-          <div className="flex items-center gap-1 text-[#888888]">
-            <Calendar className="w-4 h-4 text-[#8B4513]" />
+          <div className="w-10 h-10 rounded-2xl bg-[#C4FF00]/15 border border-[#C4FF00]/30 flex items-center justify-center text-[#C4FF00]">
+            <Wallet className="w-5 h-5" />
           </div>
         </div>
 
-        {/* 3. كارت «المرتب الشهري» الأخضر الفاخر المطابق للمرجع */}
-        <div className="bg-gradient-to-br from-[#064C3B] via-[#085542] to-[#0B6650] text-white p-5 rounded-[1.75rem] shadow-[0_12px_28px_rgba(6,76,59,0.3)] relative overflow-hidden">
-          <div className="flex justify-between items-center">
-            <div className="space-y-1">
+        <div className="flex items-baseline gap-2 my-2">
+          <span className="text-4xl font-black tracking-tight text-white font-display">
+            {currentRemaining.toLocaleString("en-US")}
+          </span>
+          <span className="text-sm font-black text-[#C4FF00]">ج.م</span>
+        </div>
+
+        {/* المرتب الشهري مدمج بأناقة */}
+        <div className="mt-4 pt-3.5 border-t border-[#242424] flex items-center justify-between">
+          <div>
+            <span className="text-[11px] text-[#9A9A9A] font-bold block">المرتب الشهري</span>
+            <span className="text-sm font-black text-white font-display">
+              {(summary?.salary?.amount ?? 0).toLocaleString("en-US")} ج.م
+            </span>
+            <span className="text-[10px] text-[#777777] mr-2">
+              (يوم القبض {summary?.salary?.day ?? 25})
+            </span>
+          </div>
+
+          <button
+            onClick={() => setShowSalaryModal(true)}
+            className="px-3 py-1.5 rounded-xl bg-[#1D1D1D] border border-[#2E2E2E] hover:border-[#C4FF00] text-xs font-bold text-white flex items-center gap-1.5 transition-colors"
+          >
+            <Pencil className="w-3.5 h-3.5 text-[#C4FF00]" />
+            <span>تعديل</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. أزرار الفلتر الواضحة (النشط بلون نيون وأسود!) */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { key: "both", title: "الكل معاً" },
+          { key: "installments", title: "الأقساط فقط" },
+          { key: "expenses", title: "المصروفات فقط" },
+        ].map((tab) => {
+          const active = filterType === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setFilterType(tab.key as any)}
+              className={`py-2.5 px-2 rounded-2xl text-xs font-black transition-all border ${
+                active
+                  ? "bg-[#C4FF00] text-[#050505] border-[#C4FF00] shadow-[0_0_16px_rgba(196,255,0,0.25)]"
+                  : "bg-[#141414] text-[#9A9A9A] border-[#2A2A2A] hover:text-white"
+              }`}
+            >
+              {tab.title}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 4. كارت الربط المباشر بـ «أهدافي اليوم» */}
+      <Link
+        href="/goals"
+        className="block bg-[#141414] border border-[#C4FF00]/40 hover:border-[#C4FF00] rounded-3xl p-4 transition-all shadow-lg"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
+              <Target className="w-6 h-6 stroke-[2.5]" />
+            </div>
+            <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-emerald-100/90 font-bold">
-                  المرتب الشهري
-                </span>
-                <button
-                  onClick={() => setShowSalaryModal(true)}
-                  className="text-white/60 hover:text-white p-0.5"
-                  title="تعديل المرتب"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
+                <h3 className="text-sm font-black text-white">مركز تحقيق الأهداف</h3>
+                {streakDays > 0 && (
+                  <span className="text-[10px] font-black bg-[#1D1D1D] text-[#C4FF00] px-2 py-0.5 rounded-full flex items-center gap-1 border border-[#2E2E2E]">
+                    <Flame className="w-3 h-3" /> {streakDays} يوم
+                  </span>
+                )}
               </div>
-
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3.5xl font-black tracking-tight text-white drop-shadow-sm">
-                  {(summary?.salary?.amount ?? 12450).toLocaleString("ar-EG")}
-                </span>
-                <span className="text-sm font-bold text-emerald-200">ج.م</span>
-              </div>
-
-              <p className="text-[11px] text-emerald-200/80 font-medium pt-0.5">
-                يوم القبض: {summary?.salary?.day ?? 25} مايو
+              <p className="text-xs text-[#9A9A9A] font-semibold mt-0.5">
+                {todayGoalTasksCount > 0
+                  ? `عندك ${todayGoalTasksCount} مهام مجدولة النهاردة — اضغط للتركيز ⚡`
+                  : "خطط لأهدافك وقسمها بالهندسة العكسية بدون AI"}
               </p>
             </div>
-
-            {/* أيقونة المحفظة الجلدية ثلاثية الأبعاد الفاخرة المطابقة للمرجع */}
-            <div className="relative w-16 h-13 bg-gradient-to-br from-[#FF9800] to-[#E65100] rounded-2xl shadow-lg border-2 border-white/40 flex items-center justify-center transform -rotate-3 shrink-0">
-              <div className="w-4 h-4 rounded-full bg-[#111111]/40 absolute left-2 top-4.5 border border-white/60" />
-              <Wallet className="w-7 h-7 text-white drop-shadow-md" />
-            </div>
           </div>
+          <ChevronLeft className="w-5 h-5 text-[#C4FF00] shrink-0" />
         </div>
+      </Link>
 
-        {/* 4. كارت «المتبقي من المرتب» البيج الرملي الفاخر مع كيس الفلوس الأخضر 3D */}
-        <div className="bg-[#FFF8E7] border border-[#F5E6C4] p-5 rounded-[1.75rem] shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-center">
-            <div className="space-y-1">
-              <span className="text-xs font-extrabold text-white">
-                المتبقي من المرتب
-              </span>
-
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3.5xl font-black tracking-tight text-white">
-                  {currentRemaining.toLocaleString("ar-EG")}
-                </span>
-                <span className="text-sm font-bold text-[#888888]">ج.م</span>
-              </div>
-
-              <p className="text-[11px] text-[#888888] font-semibold pt-0.5">
-                {remainingLabel}
-              </p>
-            </div>
-
-            {/* أيقونة كيس النقود الأخضر ثلاثي الأبعاد 💰 المطابق للمرجع */}
-            <div className="relative w-15 h-15 bg-gradient-to-br from-[#2E7D32] via-[#388E3C] to-[#1B5E20] rounded-2xl shadow-md border-2 border-white flex flex-col items-center justify-center shrink-0">
-              <div className="w-6 h-2 bg-[#66BB6A] rounded-full absolute -top-1" />
-              <span className="text-white text-xl font-black drop-shadow-sm">$</span>
-            </div>
+      {/* 5. إجمالي المصروفات والأقساط القادمة */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link
+          href="/expenses"
+          className="bg-[#141414] border border-[#2A2A2A] hover:border-[#3A3A3A] rounded-3xl p-4 flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold text-[#9A9A9A]">مصروفات الشهر</span>
+            <ArrowUpRight className="w-4 h-4 text-[#C4FF00]" />
           </div>
-        </div>
-
-        {/* 5. أزرار الفلتر الثلاثية المستقلة (Segmented Buttons) المطابقة تماماً */}
-        <div className="grid grid-cols-3 gap-2 pt-0.5">
-          {/* 1. مصروف معاً (الأخضر الداكن النشط) */}
-          <button
-            onClick={() => setFilterType("both")}
-            className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
-              filterType === "both"
-                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
-            }`}
-          >
-            <span>مصروف معاً</span>
-            <span className="text-[9px] opacity-80">معا</span>
-          </button>
-
-          {/* 2. أقساط فقط */}
-          <button
-            onClick={() => setFilterType("installments")}
-            className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
-              filterType === "installments"
-                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
-            }`}
-          >
-            <span>اقساط</span>
-            <span className="text-[9px] opacity-80">فقط</span>
-          </button>
-
-          {/* 3. مصروفات فقط */}
-          <button
-            onClick={() => setFilterType("expenses")}
-            className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
-              filterType === "expenses"
-                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
-            }`}
-          >
-            <span>مصروفات</span>
-            <span className="text-[9px] opacity-80">فقط</span>
-          </button>
-        </div>
-
-        {/* 6. كارت «إجمالي المصروفات هذا الشهر» المطابق للمرجع */}
-        <div className="bg-[#111111] p-4.5 rounded-[1.75rem] border border-[#222222] shadow-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-[#E53935] flex items-center gap-0.5">
-              <span>↑</span>
-              <span>12%</span>
-            </span>
+          <div>
+            <p className="text-2xl font-black text-white font-display">
+              {(summary?.expenses?.total ?? 0).toLocaleString("en-US")}
+            </p>
+            <p className="text-[11px] font-bold text-[#9A9A9A] mt-0.5">
+              ج.م · <span className="text-rose-400">+{comparisonPercent}%</span>
+            </p>
           </div>
+        </Link>
 
-          <div className="text-left">
-            <span className="text-xs font-bold text-white block text-right">
-              إجمالي المصروفات هذا الشهر
-            </span>
-            <div className="flex items-baseline gap-1 mt-0.5 justify-end">
-              <span className="text-2xl font-black text-white">
-                {(summary?.expenses?.total ?? 5200).toLocaleString("ar-EG")}
-              </span>
-              <span className="text-xs font-bold text-[#888888]">ج.م</span>
-            </div>
+        <Link
+          href="/installments"
+          className="bg-[#141414] border border-[#2A2A2A] hover:border-[#3A3A3A] rounded-3xl p-4 flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold text-[#9A9A9A]">القسط القادم</span>
+            <Calendar className="w-4 h-4 text-[#C4FF00]" />
           </div>
-        </div>
-
-        {/* 7. كارت «الأقساط القادمة» المطابق للمرجع */}
-        <div className="bg-[#111111] p-4.5 rounded-[1.75rem] border border-[#222222] shadow-xs space-y-3">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
-              <Calendar className="w-4 h-4 text-[#8B4513]" />
-              <span>الاقساط القادمة</span>
-            </div>
+          <div>
+            <p className="text-sm font-black text-white truncate">
+              {upcomingItem?.title || "لا يوجد أقساط"}
+            </p>
+            <p className="text-[11px] font-bold text-[#C4FF00] mt-1">
+              {upcomingItem?.due_date || "مجدول تمام ✅"}
+            </p>
           </div>
-
-          <div className="flex items-center justify-between pt-1">
-            {/* بادج "قادم" الأخضر الفاتح */}
-            <span className="text-[10px] font-bold text-[#1E7E46] bg-[#161616] px-3 py-1 rounded-full border border-[#C8E6C9]">
-              قادم
-            </span>
-
-            {/* تفاصيل القسط */}
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <h4 className="text-xs font-extrabold text-white">
-                  {upcomingItem?.title || "قسط الموبايل"}
-                </h4>
-                <span className="text-[10px] text-[#888888]">
-                  {upcomingItem?.due_date || "25 مايو"}
-                </span>
-              </div>
-
-              {/* أيقونة أو صورة الموبايل في مربع أحمر خفيف */}
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 p-1 flex items-center justify-center text-white shadow-xs">
-                <Smartphone className="w-5 h-5 text-white" />
-              </div>
-            </div>
-          </div>
-        </div>
+        </Link>
       </div>
 
       {/* Modal تعديل المرتب */}
       {showSalaryModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-6 space-y-4 border border-[#222222] shadow-xl">
-            <h3 className="text-sm font-bold text-[#C4FF00]">تعديل بيانات المرتب</h3>
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-[#141414] rounded-3xl max-w-sm w-full p-6 space-y-4 border border-[#2E2E2E] shadow-2xl">
+            <h3 className="text-base font-black text-white">تعديل بيانات المرتب 💰</h3>
             <form onSubmit={handleUpdateSalary} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-[#888888] mb-1">
+                <label className="block text-xs font-bold text-[#9A9A9A] mb-1.5">
                   قيمة المرتب الشهري (ج.م)
                 </label>
                 <input
@@ -374,13 +326,13 @@ export default function DashboardPage() {
                   required
                   value={newSalary}
                   onChange={(e) => setNewSalary(e.target.value)}
-                  placeholder="مثال: 12450"
-                  className="clean-input w-full px-3.5 py-2.5 text-sm font-bold text-[#C4FF00]"
+                  placeholder="مثال: 15000"
+                  className="clean-input w-full px-4 py-3 text-sm font-black text-[#C4FF00]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#888888] mb-1">
+                <label className="block text-xs font-bold text-[#9A9A9A] mb-1.5">
                   يوم القبض في الشهر (1 - 31)
                 </label>
                 <input
@@ -390,7 +342,7 @@ export default function DashboardPage() {
                   required
                   value={newSalaryDay}
                   onChange={(e) => setNewSalaryDay(e.target.value)}
-                  className="clean-input w-full px-3.5 py-2.5 text-xs font-semibold"
+                  className="clean-input w-full px-4 py-3 text-sm font-bold text-white"
                 />
               </div>
 
@@ -398,14 +350,14 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={updatingSalary}
-                  className="btn-primary-orange flex-1 py-2.5 rounded-xl text-xs"
+                  className="btn-primary-orange flex-1 py-3 rounded-2xl text-xs"
                 >
                   {updatingSalary ? "جاري الحفظ..." : "حفظ التعديل"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSalaryModal(false)}
-                  className="px-4 bg-[#050505] text-[#888888] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
+                  className="px-4 bg-[#1D1D1D] border border-[#2E2E2E] text-[#9A9A9A] py-3 rounded-2xl text-xs font-bold hover:text-white"
                 >
                   إلغاء
                 </button>
@@ -415,93 +367,66 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* نافذة الإشعارات والتنبيهات التفاعلية */}
+      {/* نافذة الإشعارات */}
       {showNotificationsModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#222222] shadow-2xl relative">
-            <div className="flex justify-between items-center border-b border-[#222222] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-[#111111]/10 flex items-center justify-center text-[#C4FF00]">
-                  <Bell className="w-4 h-4 stroke-[2.5]" />
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-[#141414] rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#2E2E2E] shadow-2xl">
+            <div className="flex justify-between items-center border-b border-[#242424] pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#C4FF00]/15 flex items-center justify-center text-[#C4FF00]">
+                  <Bell className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">الإشعارات والتنبيهات</h3>
-                  <p className="text-[10px] text-[#888888]">تنبيهات الأقساط والميزانية</p>
+                  <h3 className="text-sm font-black text-white">الإشعارات والتنبيهات</h3>
+                  <p className="text-[10px] text-[#9A9A9A]">تنبيهات الأقساط والميزانية</p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowNotificationsModal(false)}
-                className="w-7 h-7 rounded-full bg-[#050505] hover:bg-gray-200 flex items-center justify-center text-[#888888] transition-colors"
+                className="w-8 h-8 rounded-full bg-[#1D1D1D] flex items-center justify-center text-[#9A9A9A] hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* قائمة الإشعارات النشطة */}
-            <div className="space-y-2.5 max-h-72 overflow-y-auto no-scrollbar">
-              {/* إشعار 1: قسط قادم */}
-              <div className="p-3 rounded-2xl bg-[#111111] border border-[#222222] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Smartphone className="w-4 h-4 stroke-[2.2]" />
+            <div className="space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-[#0B0B0B] border border-[#242424] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4" />
                 </div>
-                <div className="flex-1">
-                  <div className="flex justify-between items-baseline">
-                    <h4 className="text-xs font-bold text-white">تنبيه: قسط الموبايل القادم</h4>
-                    <span className="text-[10px] font-bold text-[#C4FF00]">قريباً</span>
-                  </div>
-                  <p className="text-[11px] text-[#888888] mt-0.5">
-                    مستحق سداد مبلغ <strong className="text-white">1,200 ج.م</strong> في موعد القبض القادم.
+                <div>
+                  <h4 className="text-xs font-bold text-white">تنبيه الأقساط الذكي</h4>
+                  <p className="text-[11px] text-[#9A9A9A] mt-0.5">
+                    يتم تنبيهك قبل موعد استحقاق أي قسط بـ 48 ساعة لتفادي أي غرامة.
                   </p>
                 </div>
               </div>
 
-              {/* إشعار 2: معدل الصرف اليومي */}
-              <div className="p-3 rounded-2xl bg-[#111111] border border-[#222222] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#111111] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="w-4 h-4 stroke-[2.2]" />
+              <div className="p-3.5 rounded-2xl bg-[#0B0B0B] border border-[#242424] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-[#1D1D1D] text-[#C4FF00] flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
                 </div>
-                <div className="flex-1">
-                  <div className="flex justify-between items-baseline">
-                    <h4 className="text-xs font-bold text-white">معدل الصرف اليومي المقترح</h4>
-                    <span className="text-[10px] text-[#C4FF00] font-bold">نشط</span>
-                  </div>
-                  <p className="text-[11px] text-[#888888] mt-0.5">
-                    معدل الصرف الآمن لميزانيتك هو <strong className="text-[#C4FF00]">228 ج.م / يوم</strong> حتى يوم القبض.
-                  </p>
-                </div>
-              </div>
-
-              {/* إشعار 3: نصيحة ذكية */}
-              <div className="p-3 rounded-2xl bg-[#050505] border border-[#222222] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#161616] text-[#C4FF00] flex items-center justify-center shrink-0 mt-0.5 text-base">
-                  💡
-                </div>
-                <div className="flex-1">
-                  <h4 className="text-xs font-bold text-white">نصيحة توفير هذا الشهر</h4>
-                  <p className="text-[11px] text-[#888888] mt-0.5">
-                    أعلى بند استهلاك كان الأكل والمطاعم بنسبة 35%، تقليل وجبة واحدة خارج المنزل يوفر لك ~250 ج.م.
+                <div>
+                  <h4 className="text-xs font-bold text-white">متابعة الميزانية اليومية</h4>
+                  <p className="text-[11px] text-[#9A9A9A] mt-0.5">
+                    سجل مصروفك بالصوت من شاشة المصروفات لمتابعة المتبقي لحظة بلحظة.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* زر تفعيل إشعارات المتصفح والموبايل */}
-            <div className="pt-2 border-t border-[#222222]">
-              <button
-                type="button"
-                onClick={requestBrowserNotifications}
-                className="w-full bg-[#111111] hover:bg-[#0B6650] active:scale-[0.98] transition-all text-white font-bold text-xs py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm"
-              >
-                <Bell className="w-4 h-4" />
-                <span>
-                  {browserNotificationsEnabled
-                    ? "إشعارات المتصفح مفعلة بنجاح ✅"
-                    : "تفعيل إشعارات الموبايل والمتصفح (Push Notifications)"}
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={requestBrowserNotifications}
+              className="btn-primary-orange w-full py-3 rounded-2xl text-xs flex items-center justify-center gap-2"
+            >
+              <Bell className="w-4 h-4" />
+              <span>
+                {browserNotificationsEnabled ? "الإشعارات مفعلة ✅" : "تفعيل إشعارات الموبايل"}
+              </span>
+            </button>
           </div>
         </div>
       )}

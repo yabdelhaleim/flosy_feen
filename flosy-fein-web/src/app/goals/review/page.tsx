@@ -73,7 +73,7 @@ export default function WeeklyReviewPage() {
       <div className="flex items-center gap-3 mb-6">
         <Link
           href="/goals"
-          className="w-10 h-10 rounded-xl bg-[#111111] border border-[#222222] flex items-center justify-center text-white"
+          className="w-10 h-10 rounded-xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white"
         >
           <ArrowRight className="w-5 h-5" />
         </Link>
@@ -84,18 +84,18 @@ export default function WeeklyReviewPage() {
       </div>
 
       {/* بطاقة ملخص الأسبوع */}
-      <div className="bg-[#111111] border border-[#222222] rounded-2xl p-5 mb-6">
+      <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-5 mb-6">
         <p className="text-[10px] font-bold text-[#888888] mb-3">{review.period}</p>
         <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="bg-[#050505] border border-[#222222] rounded-xl p-3">
+          <div className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3">
             <p className="text-2xl font-black text-[#C4FF00]">{review.completion_rate ?? 0}%</p>
             <p className="text-[10px] font-bold text-[#888888] mt-1">نسبة الالتزام</p>
           </div>
-          <div className="bg-[#050505] border border-[#222222] rounded-xl p-3">
+          <div className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3">
             <p className="text-2xl font-black text-white">{review.total_minutes ?? 0}</p>
             <p className="text-[10px] font-bold text-[#888888] mt-1">دقيقة تركيز</p>
           </div>
-          <div className="bg-[#050505] border border-[#222222] rounded-xl p-3">
+          <div className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3">
             <p className="text-2xl font-black text-[#C4FF00]">+{review.xp_earned ?? 0}</p>
             <p className="text-[10px] font-bold text-[#888888] mt-1">XP الأسبوع</p>
           </div>
@@ -103,7 +103,7 @@ export default function WeeklyReviewPage() {
       </div>
 
       {/* متجر المكافآت الذاتي */}
-      <div className="bg-[#111111] border border-[#222222] rounded-2xl p-4 mb-5">
+      <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4 mb-5">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-black flex items-center gap-2">
             <Trophy className="w-4 h-4 text-[#C4FF00]" />
@@ -145,7 +145,7 @@ export default function WeeklyReviewPage() {
               return (
                 <div
                   key={r.id}
-                  className="bg-[#050505] border border-[#222222] rounded-xl p-3 flex items-center justify-between"
+                  className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3 flex items-center justify-between"
                 >
                   <div>
                     <p className="text-xs font-bold text-white">{r.title}</p>

@@ -63,7 +63,7 @@ export default function NewGoalPage() {
       <div className="flex items-center gap-3 mb-6">
         <Link
           href="/goals"
-          className="w-10 h-10 rounded-xl bg-[#111111] border border-[#222222] flex items-center justify-center text-white hover:border-[#C4FF00]"
+          className="w-10 h-10 rounded-xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white hover:border-[#C4FF00]"
         >
           <ArrowRight className="w-5 h-5" />
         </Link>
@@ -83,7 +83,7 @@ export default function NewGoalPage() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
         {/* 1. اسم الهدف */}
-        <div className="bg-[#111111] border border-[#222222] rounded-2xl p-4">
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4">
           <label className="block text-xs font-bold text-[#888888] mb-2">
             اسم الهدف
           </label>
@@ -112,7 +112,7 @@ export default function NewGoalPage() {
                   className={`p-3 rounded-2xl border text-right flex items-center gap-2.5 transition-all ${
                     active
                       ? "bg-[#C4FF00]/10 border-[#C4FF00] text-white"
-                      : "bg-[#111111] border-[#222222] text-[#888888] hover:text-white"
+                      : "bg-[#141414] border-[#2A2A2A] text-[#888888] hover:text-white"
                   }`}
                 >
                   <span className="text-xl">{pb.icon}</span>
@@ -124,7 +124,7 @@ export default function NewGoalPage() {
         </div>
 
         {/* 3. محاكي "ماذا لو؟" */}
-        <div className="bg-[#111111] border border-[#222222] rounded-2xl p-4 space-y-4">
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sliders className="w-4 h-4 text-[#C4FF00]" />
@@ -164,7 +164,7 @@ export default function NewGoalPage() {
             />
           </div>
 
-          <div className="bg-[#050505] border border-[#222222] rounded-xl p-3.5 flex items-center justify-between">
+          <div className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3.5 flex items-center justify-between">
             <div>
               <p className="text-[10px] font-bold text-[#888888]">موعد الوصول المتوقع</p>
               <p className="text-base font-black text-white mt-0.5">{deadlineStr}</p>
@@ -177,7 +177,7 @@ export default function NewGoalPage() {
         </div>
 
         {/* 4. ربط مالي اختياري */}
-        <div className="bg-[#111111] border border-[#222222] rounded-2xl p-4">
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <Wallet className="w-4 h-4 text-[#C4FF00]" />
             <label className="text-xs font-bold text-[#888888]">
