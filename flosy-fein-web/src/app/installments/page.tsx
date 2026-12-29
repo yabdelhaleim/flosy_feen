@@ -241,7 +241,7 @@ export default function InstallmentsPage() {
                       <div>
                         <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
                           <span>{inst.title}</span>
-                          <span className="text-[9px] bg-gray-100 text-[#888888] font-semibold px-2 py-0.5 rounded-md">
+                          <span className="text-[9px] bg-[#161616] text-[#888888] font-semibold px-2 py-0.5 rounded-md">
                             {inst.type === "recurring" ? `متكرر (${inst.total_installments} شهر)` : "مرة واحدة"}
                           </span>
                         </h4>

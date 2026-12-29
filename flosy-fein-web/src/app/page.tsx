@@ -143,7 +143,7 @@ export default function DashboardPage() {
   return (
     <div className="flex-1 flex flex-col bg-[#050505] min-h-screen pb-10 select-none">
       {/* 1. الترويسة الخضراء الداكنة (#064C3B) كما في الصورة المرجعية */}
-      <div className="bg-[#111111] text-white pt-4 pb-8 px-5">
+      <div className="bg-[#050505] text-white pt-4 pb-8 px-5 border-b border-[#1A1A1A]">
         <div className="flex justify-between items-center">
           {/* جرس الإشعارات مع بادج التنبيه الأحمر */}
           <button
@@ -168,7 +168,7 @@ export default function DashboardPage() {
           {/* أيقونة الحساب الدائرية البيضاء */}
           <Link
             href="/profile"
-            className="w-10 h-10 rounded-full bg-[#111111] text-[#C4FF00] flex items-center justify-center shadow-sm hover:bg-gray-100 transition-colors"
+            className="w-10 h-10 rounded-full bg-[#111111] text-[#C4FF00] flex items-center justify-center shadow-sm hover:bg-[#161616] transition-colors"
           >
             <User className="w-5 h-5 stroke-[2.5]" />
           </Link>
@@ -442,7 +442,7 @@ export default function DashboardPage() {
             {/* قائمة الإشعارات النشطة */}
             <div className="space-y-2.5 max-h-72 overflow-y-auto no-scrollbar">
               {/* إشعار 1: قسط قادم */}
-              <div className="p-3 rounded-2xl bg-orange-50/80 border border-orange-100 flex items-start gap-3">
+              <div className="p-3 rounded-2xl bg-[#111111] border border-[#222222] flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <Smartphone className="w-4 h-4 stroke-[2.2]" />
                 </div>
@@ -458,7 +458,7 @@ export default function DashboardPage() {
               </div>
 
               {/* إشعار 2: معدل الصرف اليومي */}
-              <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-100 flex items-start gap-3">
+              <div className="p-3 rounded-2xl bg-[#111111] border border-[#222222] flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-[#111111] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <CheckCircle2 className="w-4 h-4 stroke-[2.2]" />
                 </div>

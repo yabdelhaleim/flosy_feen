@@ -488,7 +488,7 @@ export default function ExpensesPage() {
                 )}
 
                 {transcript && (
-                  <p className="text-xs text-white font-semibold bg-gray-50 p-2 rounded-xl italic">
+                  <p className="text-xs text-white font-semibold bg-[#0A0A0A] p-2 rounded-xl italic">
                     "{transcript}"
                   </p>
                 )}
