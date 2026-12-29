@@ -195,3 +195,64 @@ export const profileApi = {
     return res.data;
   },
 };
+
+// 🎯 Goals & Smart Tracker API
+export const goalApi = {
+  getDashboard: async () => {
+    const res = await request("/goals");
+    return res.data;
+  },
+  create: async (data: {
+    title: string;
+    domain: string;
+    total_hours: number;
+    daily_minutes: number;
+    start_date?: string;
+    deadline: string;
+    target_amount?: number | null;
+  }) => {
+    const res = await request("/goals", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+  getOne: async (id: string | number) => {
+    const res = await request(`/goals/${id}`);
+    return res.data;
+  },
+  remove: async (id: string | number) => {
+    return await request(`/goals/${id}`, { method: "DELETE" });
+  },
+  rebalance: async (id: string | number) => {
+    const res = await request(`/goals/${id}/rebalance`, { method: "POST" });
+    return res;
+  },
+  completeTask: async (taskId: number) => {
+    const res = await request(`/goal-tasks/${taskId}/complete`, { method: "PATCH" });
+    return res;
+  },
+  postponeTask: async (taskId: number) => {
+    const res = await request(`/goal-tasks/${taskId}/postpone`, { method: "PATCH" });
+    return res;
+  },
+  splitTask: async (taskId: number) => {
+    const res = await request(`/goal-tasks/${taskId}/split`, { method: "POST" });
+    return res;
+  },
+  getWeeklyReview: async () => {
+    const res = await request("/goals/review/weekly");
+    return res.data;
+  },
+  createReward: async (data: { title: string; xp_required: number }) => {
+    const res = await request("/goals/rewards", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+  claimReward: async (id: number) => {
+    const res = await request(`/goals/rewards/${id}/claim`, { method: "PATCH" });
+    return res;
+  },
+};

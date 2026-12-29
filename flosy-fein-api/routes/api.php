@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\InstallmentController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\GoalController;
 
 // ===== Public Routes (بدون تسجيل دخول) =====
 Route::prefix('auth')->group(function () {
@@ -37,4 +38,17 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Dashboard & Summary
     Route::get('dashboard', [DashboardController::class, 'index']);
+
+    // Goals & Smart Tracker
+    Route::get('goals/review/weekly', [GoalController::class, 'weeklyReview']);
+    Route::post('goals/rewards', [GoalController::class, 'storeReward']);
+    Route::patch('goals/rewards/{id}/claim', [GoalController::class, 'claimReward']);
+    Route::get('goals', [GoalController::class, 'index']);
+    Route::post('goals', [GoalController::class, 'store']);
+    Route::get('goals/{id}', [GoalController::class, 'show']);
+    Route::delete('goals/{id}', [GoalController::class, 'destroy']);
+    Route::post('goals/{id}/rebalance', [GoalController::class, 'rebalance']);
+    Route::patch('goal-tasks/{taskId}/complete', [GoalController::class, 'completeTask']);
+    Route::patch('goal-tasks/{taskId}/postpone', [GoalController::class, 'postponeTask']);
+    Route::post('goal-tasks/{taskId}/split', [GoalController::class, 'splitTask']);
 });
