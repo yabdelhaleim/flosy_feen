@@ -30,7 +30,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-[720px] h-full w-full bg-[#111111] flex flex-col justify-between px-6 pt-4 pb-8 overflow-hidden select-none">
+    <div className="relative min-h-[720px] h-full w-full bg-[#050505] flex flex-col justify-between px-6 pt-4 pb-8 overflow-hidden select-none">
       {/* ── 1. الموجة الخضراء في الركن العلوي الأيسر (كما في الصورة المرجعية) ── */}
       <svg
         className="absolute top-0 left-0 w-36 h-36 pointer-events-none z-0"
