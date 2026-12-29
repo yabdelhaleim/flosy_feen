@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { dashboardApi, goalApi, getUser, profileApi } from "@/lib/api";
+import AppLogo from "@/components/AppLogo";
 import {
   Wallet,
   Pencil,
@@ -45,7 +46,7 @@ export default function DashboardPage() {
       const permission = await Notification.requestPermission();
       if (permission === "granted") {
         setBrowserNotificationsEnabled(true);
-        new Notification("فلوسي فين؟ 🔔", {
+        new Notification("VANTA 🔔", {
           body: "تم تفعيل الإشعارات بنجاح! سننبهك قبل ميعاد كل قسط بيومين.",
           icon: "/icons/icon-192.png",
         });
@@ -108,7 +109,7 @@ export default function DashboardPage() {
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-6 select-none">
         <Image
           src="/logo.jpg"
-          alt="فلوسي فين؟"
+          alt="VANTA"
           width={96}
           height={96}
           className="w-24 h-24 rounded-3xl object-cover border border-[#2A2A2A] mb-4 animate-pulse"
@@ -143,16 +144,9 @@ export default function DashboardPage() {
       {/* خطوط نيون ديكورية خفيفة */}
       <div className="pointer-events-none fixed top-20 -left-12 w-48 h-[1px] bg-[#C4FF00]/30 rotate-[25deg]" />
 
-      {/* 1. الهيدر العلوي الواضح */}
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-[10px] font-bold tracking-[0.22em] text-[#C4FF00] uppercase">
-            FLOSY FEEN · OVERVIEW
-          </p>
-          <h1 className="text-2xl font-black text-white mt-0.5">
-            أهلاً، <span className="text-[#C4FF00]">{user?.name?.split(" ")[0] || "يوسف"}</span> 👋
-          </h1>
-        </div>
+      {/* 1. شريط البراند الاحترافي VANTA */}
+      <div className="flex items-center justify-between pb-1">
+        <AppLogo size="sm" showWordmark={true} />
 
         <div className="flex items-center gap-2">
           <button
@@ -173,6 +167,14 @@ export default function DashboardPage() {
             <User className="w-4.5 h-4.5" />
           </Link>
         </div>
+      </div>
+
+      {/* تحية المستخدم */}
+      <div className="flex items-center justify-between px-1">
+        <h1 className="text-xl font-black text-white">
+          أهلاً، <span className="text-[#C4FF00]">{user?.name?.split(" ")[0] || "يوسف"}</span> 👋
+        </h1>
+        <span className="text-[10px] font-bold tracking-widest text-[#888888] uppercase">OVERVIEW</span>
       </div>
 
       {/* 2. كارت الصافي المتبقي (Hero Balance Card) — التصميم الضخم الواضح */}

@@ -49,10 +49,10 @@ export default function RegisterPage() {
 
       <div className="relative z-10 max-w-sm mx-auto w-full space-y-5">
         <div className="text-center space-y-2.5">
-          <div className="inline-block p-1.5 rounded-3xl bg-[#141414] border border-[#2A2A2A] shadow-2xl">
+          <div className="inline-block p-1.5 rounded-3xl bg-[#141414] border border-[#C4FF00]/45 shadow-[0_0_30px_rgba(196,255,0,0.22)]">
             <Image
               src="/logo.jpg"
-              alt="فلوسي فين؟"
+              alt="VANTA"
               width={96}
               height={96}
               className="w-20 h-20 rounded-2xl object-cover"
@@ -62,7 +62,7 @@ export default function RegisterPage() {
 
           <div>
             <p className="text-[10px] font-bold tracking-[0.25em] text-[#C4FF00] uppercase">
-              START YOUR JOURNEY
+              VANTA · START YOUR JOURNEY
             </p>
             <h1 className="text-2xl font-black tracking-tight text-white mt-1">
               حساب جديد، <span className="text-[#C4FF00]">انطلاقة جديدة.</span>

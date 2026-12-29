@@ -38,10 +38,10 @@ export default function LoginPage() {
       <div className="relative z-10 max-w-sm mx-auto w-full space-y-6">
         {/* الهيدر واللوجو */}
         <div className="text-center space-y-3">
-          <div className="inline-block p-1.5 rounded-3xl bg-[#141414] border border-[#2A2A2A] shadow-2xl">
+          <div className="inline-block p-1.5 rounded-3xl bg-[#141414] border border-[#C4FF00]/45 shadow-[0_0_30px_rgba(196,255,0,0.22)]">
             <Image
               src="/logo.jpg"
-              alt="فلوسي فين؟"
+              alt="VANTA"
               width={112}
               height={112}
               className="w-24 h-24 rounded-2xl object-cover"
@@ -51,7 +51,7 @@ export default function LoginPage() {
 
           <div>
             <p className="text-[10px] font-bold tracking-[0.25em] text-[#C4FF00] uppercase">
-              FLOSY FEEN · BETTER THAN YESTERDAY
+              VANTA · BETTER THAN YESTERDAY
             </p>
             <h1 className="text-3xl font-black tracking-tight text-white mt-1">
               تحكم في <span className="text-[#C4FF00]">فلوسك وأهدافك.</span>

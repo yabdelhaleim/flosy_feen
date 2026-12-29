@@ -154,7 +154,7 @@ export default function GoalsDashboardPage() {
       <div className="flex items-start justify-between">
         <div>
           <p className="text-[10px] font-bold tracking-[0.22em] text-[#C4FF00] uppercase">
-            BETTER THAN YESTERDAY
+            VANTA · BETTER THAN YESTERDAY
           </p>
           <h1 className="text-2xl font-black text-white mt-0.5">
             أفضل من <span className="text-[#C4FF00]">الأمس.</span>

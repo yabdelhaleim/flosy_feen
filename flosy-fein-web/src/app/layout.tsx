@@ -5,13 +5,13 @@ import OnboardingSlider from "@/components/OnboardingSlider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "فلوسي فين؟ — تحكم في فلوسك وأهدافك",
+  title: "VANTA — تحكم في فلوسك وأهدافك",
   description: "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بتصميم عصري",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "فلوسي فين",
+    title: "VANTA",
   },
 };
 

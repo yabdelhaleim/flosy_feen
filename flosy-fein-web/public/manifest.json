@@ -1,11 +1,11 @@
 {
-  "name": "فلوسي فين؟ - اعرف فلوسك قبل ما تروح",
-  "short_name": "فلوسي فين",
-  "description": "تطبيق مالي ذكي لإدارة المصروفات ومتابعة الأقساط الشهرية بهوية مصرية حديثة",
+  "name": "VANTA — تحكم في فلوسك وأهدافك",
+  "short_name": "VANTA",
+  "description": "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بهوية عصرية",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#064C3B",
-  "theme_color": "#064C3B",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "orientation": "portrait",
   "icons": [
     {
