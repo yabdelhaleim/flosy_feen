@@ -113,13 +113,13 @@ export default function InstallmentsPage() {
   });
 
   return (
-    <div className="flex-1 flex flex-col bg-[#F5F6F7] min-h-screen pb-14 select-none">
+    <div className="flex-1 flex flex-col bg-[#050505] min-h-screen pb-14 select-none">
       {/* 1. الهيدر الأخضر الداكن المنحني (#064C3B) الموحد */}
-      <div className="bg-[#064C3B] text-white pt-4 pb-7 px-4 rounded-b-[2rem] shadow-sm">
+      <div className="bg-[#111111] text-white pt-4 pb-7 px-4 rounded-b-[2rem] shadow-sm">
         <div className="flex justify-between items-center">
           <Link
             href="/"
-            className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors"
+            className="w-10 h-10 rounded-full bg-[#111111]/10 flex items-center justify-center text-white hover:bg-[#111111]/20 transition-colors"
           >
             <ArrowRight className="w-5 h-5 stroke-[2.5]" />
           </Link>
@@ -131,7 +131,7 @@ export default function InstallmentsPage() {
           <div className="w-10 h-10 flex items-center justify-center">
             <button
               onClick={() => setShowAddModal(true)}
-              className="w-9 h-9 rounded-full bg-[#FF6B16] text-white flex items-center justify-center shadow-sm hover:bg-[#E55A0A] transition-colors"
+              className="w-9 h-9 rounded-full bg-[#C4FF00] text-white flex items-center justify-center shadow-sm hover:bg-[#E55A0A] transition-colors"
               title="إضافة قسط جديد"
             >
               <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -144,27 +144,27 @@ export default function InstallmentsPage() {
         {/* 2. شريط الإحصائيات العلوية الثلاث بالكروت البيضاء النظيفة */}
         <div className="grid grid-cols-3 gap-2">
           <div className="fintech-clean-card p-3 text-center">
-            <span className="text-[10px] text-[#7C8581] font-bold">إجمالي الأقساط</span>
-            <div className="text-xs font-black text-[#17221F] mt-0.5">
+            <span className="text-[10px] text-[#888888] font-bold">إجمالي الأقساط</span>
+            <div className="text-xs font-black text-white mt-0.5">
               {totalInstallmentsAmount.toLocaleString("ar-EG")}
             </div>
-            <span className="text-[9px] text-[#7C8581]">ج.م</span>
+            <span className="text-[9px] text-[#888888]">ج.م</span>
           </div>
 
           <div className="fintech-clean-card p-3 text-center">
-            <span className="text-[10px] text-[#7C8581] font-bold">المدفوعة</span>
-            <div className="text-xs font-black text-[#064C3B] mt-0.5">
+            <span className="text-[10px] text-[#888888] font-bold">المدفوعة</span>
+            <div className="text-xs font-black text-[#C4FF00] mt-0.5">
               {paidTotal.toLocaleString("ar-EG")}
             </div>
-            <span className="text-[9px] text-[#7C8581]">ج.م</span>
+            <span className="text-[9px] text-[#888888]">ج.م</span>
           </div>
 
           <div className="fintech-clean-card p-3 text-center">
-            <span className="text-[10px] text-[#7C8581] font-bold">المتبقية</span>
-            <div className="text-xs font-black text-[#FF6B16] mt-0.5">
+            <span className="text-[10px] text-[#888888] font-bold">المتبقية</span>
+            <div className="text-xs font-black text-[#C4FF00] mt-0.5">
               {remainingTotal.toLocaleString("ar-EG")}
             </div>
-            <span className="text-[9px] text-[#7C8581]">ج.م</span>
+            <span className="text-[9px] text-[#888888]">ج.م</span>
           </div>
         </div>
 
@@ -174,8 +174,8 @@ export default function InstallmentsPage() {
             onClick={() => setStatusFilter("upcoming")}
             className={`flex-1 py-1.5 rounded-full text-xs font-bold transition-all text-center ${
               statusFilter === "upcoming"
-                ? "bg-[#FF6B16] text-white shadow-md shadow-[#FF6B16]/25 font-extrabold"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                ? "bg-[#C4FF00] text-white shadow-md shadow-[#FF6B16]/25 font-extrabold"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
             }`}
           >
             القادمة
@@ -185,7 +185,7 @@ export default function InstallmentsPage() {
             className={`flex-1 py-1.5 rounded-full text-xs font-bold transition-all text-center ${
               statusFilter === "overdue"
                 ? "bg-rose-600 text-white shadow-md shadow-rose-600/25 font-extrabold"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-rose-600"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-rose-600"
             }`}
           >
             المتأخرة
@@ -194,8 +194,8 @@ export default function InstallmentsPage() {
             onClick={() => setStatusFilter("paid")}
             className={`flex-1 py-1.5 rounded-full text-xs font-bold transition-all text-center ${
               statusFilter === "paid"
-                ? "bg-[#064C3B] text-white shadow-md shadow-[#064C3B]/25 font-extrabold"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/25 font-extrabold"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
             }`}
           >
             المدفوعة
@@ -205,12 +205,12 @@ export default function InstallmentsPage() {
         {/* 4. قائمة كروت الأقساط الفخمة */}
         <div className="space-y-3">
           {loading ? (
-            <p className="text-xs text-center text-[#7C8581] py-8 font-semibold">جاري التحميل...</p>
+            <p className="text-xs text-center text-[#888888] py-8 font-semibold">جاري التحميل...</p>
           ) : installments.length === 0 ? (
             <div className="fintech-clean-card p-8 text-center space-y-2">
-              <CalendarCheck className="w-10 h-10 mx-auto text-[#064C3B]/60" />
-              <h4 className="text-xs font-bold text-[#17221F]">مفيش أقساط مسجلة بعد</h4>
-              <p className="text-[11px] text-[#7C8581]">
+              <CalendarCheck className="w-10 h-10 mx-auto text-[#C4FF00]/60" />
+              <h4 className="text-xs font-bold text-white">مفيش أقساط مسجلة بعد</h4>
+              <p className="text-[11px] text-[#888888]">
                 سجل أقساطك الشهرية عشان التطبيق ينبهك ويحسبلك المتبقي بدقة
               </p>
               <button
@@ -231,22 +231,22 @@ export default function InstallmentsPage() {
               return (
                 <div
                   key={inst.id}
-                  className="fintech-clean-card p-4 space-y-3 hover:border-[#064C3B]/40 transition-colors"
+                  className="fintech-clean-card p-4 space-y-3 hover:border-[#C4FF00]/40 transition-colors"
                 >
                   <div className="flex justify-between items-start">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-[#F0F5F3] flex items-center justify-center text-[#064C3B] shrink-0">
-                        <Smartphone className="w-5 h-5 text-[#064C3B]" />
+                      <div className="w-10 h-10 rounded-2xl bg-[#F0F5F3] flex items-center justify-center text-[#C4FF00] shrink-0">
+                        <Smartphone className="w-5 h-5 text-[#C4FF00]" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-[#17221F] flex items-center gap-1.5">
+                        <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
                           <span>{inst.title}</span>
-                          <span className="text-[9px] bg-gray-100 text-[#7C8581] font-semibold px-2 py-0.5 rounded-md">
+                          <span className="text-[9px] bg-gray-100 text-[#888888] font-semibold px-2 py-0.5 rounded-md">
                             {inst.type === "recurring" ? `متكرر (${inst.total_installments} شهر)` : "مرة واحدة"}
                           </span>
                         </h4>
-                        <span className="text-[10px] text-[#7C8581]">
-                          القسط: <span className="font-bold text-[#17221F]">{parseFloat(inst.amount).toLocaleString("ar-EG")} ج.م</span>
+                        <span className="text-[10px] text-[#888888]">
+                          القسط: <span className="font-bold text-white">{parseFloat(inst.amount).toLocaleString("ar-EG")} ج.م</span>
                         </span>
                       </div>
                     </div>
@@ -261,25 +261,25 @@ export default function InstallmentsPage() {
                   </div>
 
                   {/* قائمة الدفعات لهذا القسط */}
-                  <div className="space-y-1.5 pt-2 border-t border-gray-100">
+                  <div className="space-y-1.5 pt-2 border-t border-[#222222]">
                     {filteredPayments.map((payment: any) => (
                       <div
                         key={payment.id}
-                        className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5F6F7] text-xs"
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-[#050505] text-xs"
                       >
-                        <div className="flex items-center gap-1.5 text-[11px] text-[#17221F] font-medium">
-                          <Calendar className="w-3.5 h-3.5 text-[#7C8581]" />
+                        <div className="flex items-center gap-1.5 text-[11px] text-white font-medium">
+                          <Calendar className="w-3.5 h-3.5 text-[#888888]" />
                           <span>استحقاق: {payment.due_date}</span>
                         </div>
 
                         {payment.status === "paid" ? (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-[#064C3B] bg-[#E8F5E9] px-2.5 py-0.5 rounded-md border border-[#C8E6C9]">
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-[#C4FF00] bg-[#161616] px-2.5 py-0.5 rounded-md border border-[#C8E6C9]">
                             <Check className="w-3 h-3 stroke-[2.5]" /> تم الدفع
                           </span>
                         ) : (
                           <button
                             onClick={() => handleMarkAsPaid(inst.id, payment.id)}
-                            className="bg-[#064C3B] hover:bg-[#085C47] text-white text-[10px] font-bold px-3 py-1 rounded-lg transition-colors flex items-center gap-1 shadow-xs"
+                            className="bg-[#111111] hover:bg-[#085C47] text-white text-[10px] font-bold px-3 py-1 rounded-lg transition-colors flex items-center gap-1 shadow-xs"
                           >
                             <Check className="w-3 h-3 stroke-[2.5]" /> تم الدفع
                           </button>
@@ -297,12 +297,12 @@ export default function InstallmentsPage() {
       {/* Modal إضافة قسط جديد */}
       {showAddModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-3.5 border border-[#EAECEB] shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-sm font-bold text-[#064C3B]">إضافة قسط جديد</h3>
+          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-5 space-y-3.5 border border-[#222222] shadow-2xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-sm font-bold text-[#C4FF00]">إضافة قسط جديد</h3>
 
             <form onSubmit={handleAddInstallment} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">اسم القسط</label>
+                <label className="block text-xs font-bold text-[#888888] mb-1">اسم القسط</label>
                 <input
                   type="text"
                   required
@@ -314,7 +314,7 @@ export default function InstallmentsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">قيمة القسط الشهري (ج.م)</label>
+                <label className="block text-xs font-bold text-[#888888] mb-1">قيمة القسط الشهري (ج.م)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -322,20 +322,20 @@ export default function InstallmentsPage() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0"
-                  className="clean-input w-full px-3 py-2 text-sm font-bold text-[#064C3B]"
+                  className="clean-input w-full px-3 py-2 text-sm font-bold text-[#C4FF00]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">نوع القسط</label>
+                <label className="block text-xs font-bold text-[#888888] mb-1">نوع القسط</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setType("recurring")}
                     className={`py-2 rounded-xl text-xs font-bold border transition-all ${
                       type === "recurring"
-                        ? "border-[#064C3B] bg-[#E8F5E9] text-[#064C3B]"
-                        : "border-gray-200 text-[#7C8581]"
+                        ? "border-[#C4FF00] bg-[#161616] text-[#C4FF00]"
+                        : "border-[#2A2A2A] text-[#888888]"
                     }`}
                   >
                     متكرر شهرياً
@@ -345,8 +345,8 @@ export default function InstallmentsPage() {
                     onClick={() => setType("one_time")}
                     className={`py-2 rounded-xl text-xs font-bold border transition-all ${
                       type === "one_time"
-                        ? "border-[#064C3B] bg-[#E8F5E9] text-[#064C3B]"
-                        : "border-gray-200 text-[#7C8581]"
+                        ? "border-[#C4FF00] bg-[#161616] text-[#C4FF00]"
+                        : "border-[#2A2A2A] text-[#888888]"
                     }`}
                   >
                     لمرة واحدة
@@ -356,7 +356,7 @@ export default function InstallmentsPage() {
 
               {type === "recurring" && (
                 <div>
-                  <label className="block text-xs font-bold text-[#7C8581] mb-1">عدد الأقساط (بالشهور)</label>
+                  <label className="block text-xs font-bold text-[#888888] mb-1">عدد الأقساط (بالشهور)</label>
                   <input
                     type="number"
                     min="2"
@@ -371,7 +371,7 @@ export default function InstallmentsPage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">تاريخ أول استحقاق</label>
+                <label className="block text-xs font-bold text-[#888888] mb-1">تاريخ أول استحقاق</label>
                 <input
                   type="date"
                   required
@@ -392,7 +392,7 @@ export default function InstallmentsPage() {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 bg-[#F5F6F7] text-[#7C8581] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
+                  className="px-4 bg-[#050505] text-[#888888] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
                 >
                   إلغاء
                 </button>

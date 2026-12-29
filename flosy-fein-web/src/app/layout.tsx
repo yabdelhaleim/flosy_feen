@@ -20,7 +20,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#064C3B",
+  themeColor: "#050505",
 };
 
 export default function RootLayout({
@@ -59,7 +59,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen bg-[#043328] text-[#17221F] antialiased" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#050505] text-white antialiased" suppressHydrationWarning>
         <PhoneMockupWrapper>
           <OnboardingSlider />
           {children}

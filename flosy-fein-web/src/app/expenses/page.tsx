@@ -27,7 +27,7 @@ import {
 const CATEGORIES = [
   { id: "all", label: "الكل" },
   { id: "transport", label: "مواصلات", icon: Car, bg: "bg-blue-500", text: "text-blue-500", iconBg: "bg-blue-50" },
-  { id: "food", label: "أكل", icon: Utensils, bg: "bg-[#FF6B16]", text: "text-[#FF6B16]", iconBg: "bg-orange-50" },
+  { id: "food", label: "أكل", icon: Utensils, bg: "bg-[#C4FF00]", text: "text-[#C4FF00]", iconBg: "bg-orange-50" },
   { id: "entertainment", label: "ترفيه", icon: Gamepad2, bg: "bg-purple-600", text: "text-purple-600", iconBg: "bg-purple-50" },
   { id: "shopping", label: "تسوق", icon: ShoppingBag, bg: "bg-rose-500", text: "text-rose-500", iconBg: "bg-rose-50" },
   { id: "bills", label: "فواتير", icon: Receipt, bg: "bg-amber-500", text: "text-amber-500", iconBg: "bg-amber-50" },
@@ -295,13 +295,13 @@ export default function ExpensesPage() {
   });
 
   return (
-    <div className="flex-1 flex flex-col bg-[#F5F6F7] min-h-screen pb-12 select-none">
+    <div className="flex-1 flex flex-col bg-[#050505] min-h-screen pb-12 select-none">
       {/* 1. الهيدر الأخضر الداكن الأنيق (#064C3B) المطابق تماماً للبوستر */}
-      <div className="bg-[#064C3B] text-white pt-4 pb-7 px-4 rounded-b-[2rem] shadow-sm">
+      <div className="bg-[#111111] text-white pt-4 pb-7 px-4 rounded-b-[2rem] shadow-sm">
         <div className="flex justify-between items-center">
           <Link
             href="/"
-            className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors"
+            className="w-10 h-10 rounded-full bg-[#111111]/10 flex items-center justify-center text-white hover:bg-[#111111]/20 transition-colors"
           >
             <ArrowRight className="w-5 h-5 stroke-[2.5]" />
           </Link>
@@ -313,7 +313,7 @@ export default function ExpensesPage() {
           <div className="w-10 h-10 flex items-center justify-center">
             <button
               onClick={() => setShowAddForm(true)}
-              className="w-9 h-9 rounded-full bg-[#FF6B16] text-white flex items-center justify-center shadow-sm hover:bg-[#E55A0A] transition-colors"
+              className="w-9 h-9 rounded-full bg-[#C4FF00] text-white flex items-center justify-center shadow-sm hover:bg-[#E55A0A] transition-colors"
               title="إضافة مصروف"
             >
               <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -334,8 +334,8 @@ export default function ExpensesPage() {
                 onClick={() => setSelectedFilter(cat.id)}
                 className={`px-4.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
                   isSelected
-                    ? "bg-[#FF6B16] text-white shadow-md shadow-[#FF6B16]/30 font-extrabold"
-                    : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                    ? "bg-[#C4FF00] text-white shadow-md shadow-[#FF6B16]/30 font-extrabold"
+                    : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
                 }`}
               >
                 {cat.label}
@@ -345,16 +345,16 @@ export default function ExpensesPage() {
         </div>
 
         {/* 3. كارت «إجمالي المصاريف» المطابق للبوستر */}
-        <div className="bg-white p-5 rounded-[1.75rem] border border-[#EAECEB] shadow-xs flex items-center justify-between">
+        <div className="bg-[#111111] p-5 rounded-[1.75rem] border border-[#222222] shadow-xs flex items-center justify-between">
           <div className="space-y-1">
-            <span className="text-xs text-[#7C8581] font-bold block">
+            <span className="text-xs text-[#888888] font-bold block">
               إجمالي المصاريف
             </span>
             <div className="flex items-baseline gap-1.5">
-              <span className="text-3xl font-black text-[#17221F] tracking-tight">
+              <span className="text-3xl font-black text-white tracking-tight">
                 {(total || 8650).toLocaleString("ar-EG")}
               </span>
-              <span className="text-xs font-bold text-[#7C8581]">ج.م</span>
+              <span className="text-xs font-bold text-[#888888]">ج.م</span>
             </div>
           </div>
 
@@ -367,10 +367,10 @@ export default function ExpensesPage() {
         {/* 4. قائمة المصروفات النظيفة كما في البوستر بالدوائر الملونة */}
         <div className="space-y-2.5">
           {loading ? (
-            <p className="text-xs text-center text-[#7C8581] py-8 font-semibold">جاري التحميل...</p>
+            <p className="text-xs text-center text-[#888888] py-8 font-semibold">جاري التحميل...</p>
           ) : filteredExpenses.length === 0 ? (
-            <div className="bg-white p-8 rounded-[1.75rem] border border-[#EAECEB] text-center space-y-2">
-              <p className="text-xs text-[#7C8581] font-semibold">مفيش مصاريف مسجلة في هذا التصنيف بعد</p>
+            <div className="bg-[#111111] p-8 rounded-[1.75rem] border border-[#222222] text-center space-y-2">
+              <p className="text-xs text-[#888888] font-semibold">مفيش مصاريف مسجلة في هذا التصنيف بعد</p>
               <button
                 onClick={() => setShowAddForm(true)}
                 className="btn-primary-orange text-xs px-4 py-2 mt-2"
@@ -386,7 +386,7 @@ export default function ExpensesPage() {
               return (
                 <div
                   key={exp.id}
-                  className="bg-white p-3.5 rounded-[1.5rem] border border-[#EAECEB] shadow-xs flex items-center justify-between hover:border-[#064C3B]/40 transition-colors"
+                  className="bg-[#111111] p-3.5 rounded-[1.5rem] border border-[#222222] shadow-xs flex items-center justify-between hover:border-[#C4FF00]/40 transition-colors"
                 >
                   <div className="flex items-center gap-3">
                     {/* الدائرة الملونة للتصنيف كما في البوستر */}
@@ -395,13 +395,13 @@ export default function ExpensesPage() {
                     </div>
 
                     <div>
-                      <h4 className="text-xs font-bold text-[#17221F]">{exp.title}</h4>
-                      <span className="text-[10px] text-[#7C8581]">{exp.date}</span>
+                      <h4 className="text-xs font-bold text-white">{exp.title}</h4>
+                      <span className="text-[10px] text-[#888888]">{exp.date}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-xs font-black text-[#17221F]">
+                    <span className="text-xs font-black text-white">
                       {parseFloat(exp.amount).toLocaleString("ar-EG")} ج.م
                     </span>
                     <button
@@ -424,8 +424,8 @@ export default function ExpensesPage() {
             💡
           </div>
           <div className="text-xs">
-            <span className="font-bold text-[#064C3B]">نصيحة اليوم: </span>
-            <span className="text-[#17221F] font-medium">قلل من الأكل برا البيت 😉</span>
+            <span className="font-bold text-[#C4FF00]">نصيحة اليوم: </span>
+            <span className="text-white font-medium">قلل من الأكل برا البيت 😉</span>
           </div>
         </div>
       </div>
@@ -433,15 +433,15 @@ export default function ExpensesPage() {
       {/* نافذة Modal لإضافة مصروف جديد (كتابة أو صوت) */}
       {showAddForm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#EAECEB] shadow-2xl">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-              <h3 className="text-sm font-bold text-[#064C3B]">إضافة مصروف جديد</h3>
-              <div className="flex items-center gap-1 bg-[#F5F6F7] p-1 rounded-xl text-xs font-bold">
+          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#222222] shadow-2xl">
+            <div className="flex justify-between items-center border-b border-[#222222] pb-3">
+              <h3 className="text-sm font-bold text-[#C4FF00]">إضافة مصروف جديد</h3>
+              <div className="flex items-center gap-1 bg-[#050505] p-1 rounded-xl text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => setTab("write")}
                   className={`px-3 py-1 rounded-lg transition-all ${
-                    tab === "write" ? "bg-white text-[#064C3B] shadow-xs" : "text-[#7C8581]"
+                    tab === "write" ? "bg-[#111111] text-[#C4FF00] shadow-xs" : "text-[#888888]"
                   }`}
                 >
                   بالكتابة
@@ -450,7 +450,7 @@ export default function ExpensesPage() {
                   type="button"
                   onClick={() => setTab("voice")}
                   className={`px-3 py-1 rounded-lg transition-all ${
-                    tab === "voice" ? "bg-[#FF6B16] text-white shadow-xs" : "text-[#7C8581]"
+                    tab === "voice" ? "bg-[#C4FF00] text-white shadow-xs" : "text-[#888888]"
                   }`}
                 >
                   بالصوت
@@ -466,36 +466,36 @@ export default function ExpensesPage() {
                   className={`w-20 h-20 rounded-full mx-auto flex items-center justify-center shadow-lg transition-all ${
                     isRecording
                       ? "bg-red-500 text-white animate-pulse ring-8 ring-red-100"
-                      : "bg-[#FF6B16] text-white hover:scale-105 shadow-[#FF6B16]/30"
+                      : "bg-[#C4FF00] text-white hover:scale-105 shadow-[#FF6B16]/30"
                   }`}
                 >
                   {isRecording ? <MicOff className="w-9 h-9" /> : <Mic className="w-9 h-9 stroke-[2.2]" />}
                 </button>
 
                 <div>
-                  <p className="text-xs font-bold text-[#17221F]">
+                  <p className="text-xs font-bold text-white">
                     {isRecording ? "🔴 جاري الاستماع إليك الآن..." : "اضغط على المايك واتكلم بالمصري"}
                   </p>
-                  <p className="text-[11px] text-[#7C8581] mt-0.5">
+                  <p className="text-[11px] text-[#888888] mt-0.5">
                     الذكاء الاصطناعي هيستخرج المبلغ والتصنيف تلقائياً
                   </p>
                 </div>
 
                 {voiceHint && (
-                  <p className="text-xs text-[#064C3B] font-bold bg-[#EBF7F2] border border-[#CDEBDC] p-2.5 rounded-xl">
+                  <p className="text-xs text-[#C4FF00] font-bold bg-[#EBF7F2] border border-[#CDEBDC] p-2.5 rounded-xl">
                     {voiceHint}
                   </p>
                 )}
 
                 {transcript && (
-                  <p className="text-xs text-[#17221F] font-semibold bg-gray-50 p-2 rounded-xl italic">
+                  <p className="text-xs text-white font-semibold bg-gray-50 p-2 rounded-xl italic">
                     "{transcript}"
                   </p>
                 )}
 
                 {/* تجربة سريعة بجمل جاهزة */}
-                <div className="pt-2 border-t border-gray-100">
-                  <span className="text-[10px] font-bold text-[#7C8581] block mb-2">أو جرّب جملة نموذجية بضغطة واحدة:</span>
+                <div className="pt-2 border-t border-[#222222]">
+                  <span className="text-[10px] font-bold text-[#888888] block mb-2">أو جرّب جملة نموذجية بضغطة واحدة:</span>
                   <div className="flex flex-wrap gap-1.5 justify-center">
                     {[
                       "صرفت 250 جنيه طلبات أونلاين",
@@ -510,7 +510,7 @@ export default function ExpensesPage() {
                           setTranscript(sample);
                           parseEgyptianSpeech(sample);
                         }}
-                        className="text-[10px] font-bold bg-[#F5F6F7] hover:bg-[#064C3B] hover:text-white text-[#17221F] px-2.5 py-1.5 rounded-full transition-colors border border-gray-200"
+                        className="text-[10px] font-bold bg-[#050505] hover:bg-[#111111] hover:text-white text-white px-2.5 py-1.5 rounded-full transition-colors border border-[#2A2A2A]"
                       >
                         🗣️ {sample}
                       </button>
@@ -521,7 +521,7 @@ export default function ExpensesPage() {
             ) : (
               <form onSubmit={handleAddExpense} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#7C8581] mb-1">اسم المصروف</label>
+                  <label className="block text-xs font-bold text-[#888888] mb-1">اسم المصروف</label>
                   <input
                     type="text"
                     required
@@ -533,7 +533,7 @@ export default function ExpensesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#7C8581] mb-1">المبلغ (ج.م)</label>
+                  <label className="block text-xs font-bold text-[#888888] mb-1">المبلغ (ج.م)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -541,12 +541,12 @@ export default function ExpensesPage() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0"
-                    className="clean-input w-full px-3 py-2 text-sm font-bold text-[#064C3B]"
+                    className="clean-input w-full px-3 py-2 text-sm font-bold text-[#C4FF00]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#7C8581] mb-1">التصنيف</label>
+                  <label className="block text-xs font-bold text-[#888888] mb-1">التصنيف</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
@@ -574,7 +574,7 @@ export default function ExpensesPage() {
                   <button
                     type="button"
                     onClick={() => setShowAddForm(false)}
-                    className="px-4 bg-[#F5F6F7] text-[#7C8581] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
+                    className="px-4 bg-[#050505] text-[#888888] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
                   >
                     إلغاء
                   </button>

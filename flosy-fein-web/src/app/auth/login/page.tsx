@@ -30,7 +30,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-[720px] h-full w-full bg-white flex flex-col justify-between px-6 pt-4 pb-8 overflow-hidden select-none">
+    <div className="relative min-h-[720px] h-full w-full bg-[#111111] flex flex-col justify-between px-6 pt-4 pb-8 overflow-hidden select-none">
       {/* ── 1. الموجة الخضراء في الركن العلوي الأيسر (كما في الصورة المرجعية) ── */}
       <svg
         className="absolute top-0 left-0 w-36 h-36 pointer-events-none z-0"
@@ -39,7 +39,7 @@ export default function LoginPage() {
       >
         <path
           d="M0 0 L140 0 C90 10 30 70 0 140 Z"
-          fill="#064C3B"
+          fill="#111111"
         />
       </svg>
 
@@ -51,7 +51,7 @@ export default function LoginPage() {
       >
         <path
           d="M0 90 L120 90 C80 60 40 40 0 45 Z"
-          fill="#064C3B"
+          fill="#111111"
         />
       </svg>
       <svg
@@ -61,7 +61,7 @@ export default function LoginPage() {
       >
         <path
           d="M100 80 L0 80 C40 60 70 40 100 45 Z"
-          fill="#FF6B16"
+          fill="#C4FF00"
         />
       </svg>
 
@@ -81,7 +81,7 @@ export default function LoginPage() {
           </div>
 
           {/* الترحيب بحجم أكبر وأوضح */}
-          <div className="flex items-center gap-2 mt-4 text-[#17221F] font-black text-lg">
+          <div className="flex items-center gap-2 mt-4 text-white font-black text-lg">
             <span>مرحباً بك مجدداً</span>
             <span className="text-xl">👋</span>
           </div>
@@ -104,10 +104,10 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="البريد الإلكتروني"
-              className="w-full bg-[#FFFFFF] border border-[#E5E9E8] focus:border-[#064C3B] focus:ring-2 focus:ring-[#064C3B]/10 rounded-full px-5 py-4 text-sm text-[#17221F] placeholder:text-[#7C8581] font-bold outline-none transition-all pl-12 text-right"
+              className="w-full bg-[#FFFFFF] border border-[#E5E9E8] focus:border-[#C4FF00] focus:ring-2 focus:ring-[#064C3B]/10 rounded-full px-5 py-4 text-sm text-white placeholder:text-[#888888] font-bold outline-none transition-all pl-12 text-right"
               dir="rtl"
             />
-            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#064C3B]">
+            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#C4FF00]">
               <Mail className="w-5 h-5 stroke-[2]" />
             </div>
           </div>
@@ -120,16 +120,16 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="كلمة المرور"
-              className="w-full bg-[#FFFFFF] border border-[#E5E9E8] focus:border-[#064C3B] focus:ring-2 focus:ring-[#064C3B]/10 rounded-full px-5 py-4 text-sm text-[#17221F] placeholder:text-[#7C8581] font-bold outline-none transition-all pl-12 pr-12 text-right"
+              className="w-full bg-[#FFFFFF] border border-[#E5E9E8] focus:border-[#C4FF00] focus:ring-2 focus:ring-[#064C3B]/10 rounded-full px-5 py-4 text-sm text-white placeholder:text-[#888888] font-bold outline-none transition-all pl-12 pr-12 text-right"
               dir="rtl"
             />
-            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#064C3B]">
+            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#C4FF00]">
               <Lock className="w-5 h-5 stroke-[2]" />
             </div>
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-[#7C8581] hover:text-[#064C3B] transition-colors"
+              className="absolute right-4 top-1/2 -translate-y-1/2 text-[#888888] hover:text-[#C4FF00] transition-colors"
             >
               {showPassword ? (
                 <EyeOff className="w-5 h-5" />
@@ -143,7 +143,7 @@ export default function LoginPage() {
           <div className="text-left px-2">
             <button
               type="button"
-              className="text-xs font-bold text-[#17221F] hover:text-[#064C3B] underline underline-offset-4 decoration-[#064C3B]/40 transition-colors"
+              className="text-xs font-bold text-white hover:text-[#C4FF00] underline underline-offset-4 decoration-[#064C3B]/40 transition-colors"
             >
               نسيت كلمة المرور؟
             </button>
@@ -153,7 +153,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#FF6B16] hover:bg-[#E55A0A] active:scale-[0.98] transition-all text-white font-black text-base rounded-full py-4 shadow-[0_8px_22px_rgba(255,107,22,0.38)] mt-2"
+            className="w-full bg-[#C4FF00] hover:bg-[#E55A0A] active:scale-[0.98] transition-all text-white font-black text-base rounded-full py-4 shadow-[0_8px_22px_rgba(255,107,22,0.38)] mt-2"
           >
             {loading ? "جاري الدخول..." : "تسجيل الدخول"}
           </button>
@@ -161,7 +161,7 @@ export default function LoginPage() {
           {/* الفاصل "أو" */}
           <div className="flex items-center gap-3 py-1">
             <div className="flex-1 h-px bg-[#EAECEB]" />
-            <span className="text-xs font-bold text-[#7C8581]">أو</span>
+            <span className="text-xs font-bold text-[#888888]">أو</span>
             <div className="flex-1 h-px bg-[#EAECEB]" />
           </div>
 
@@ -169,7 +169,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={() => alert("قريباً! سيتم تفعيل الدخول عبر Google")}
-            className="w-full bg-white border border-[#E5E9E8] hover:border-[#064C3B]/30 hover:bg-[#F9FAFB] active:scale-[0.98] transition-all text-[#17221F] font-bold text-sm rounded-full py-3.5 flex items-center justify-center gap-2.5 shadow-xs"
+            className="w-full bg-[#111111] border border-[#E5E9E8] hover:border-[#C4FF00]/30 hover:bg-[#F9FAFB] active:scale-[0.98] transition-all text-white font-bold text-sm rounded-full py-3.5 flex items-center justify-center gap-2.5 shadow-xs"
           >
             <svg width="20" height="20" viewBox="0 0 48 48" fill="none">
               <path
@@ -197,7 +197,7 @@ export default function LoginPage() {
         <div className="mt-6 text-center">
           <Link
             href="/auth/register"
-            className="text-sm font-black text-[#17221F] hover:text-[#064C3B] underline underline-offset-4 decoration-[#FF6B16]/60 transition-colors"
+            className="text-sm font-black text-white hover:text-[#C4FF00] underline underline-offset-4 decoration-[#FF6B16]/60 transition-colors"
           >
             إنشاء حساب جديد
           </Link>

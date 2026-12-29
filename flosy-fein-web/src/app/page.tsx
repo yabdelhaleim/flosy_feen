@@ -119,8 +119,8 @@ export default function DashboardPage() {
           className="w-28 h-28 rounded-3xl object-contain drop-shadow-xl mb-5 animate-pulse"
           priority
         />
-        <div className="w-8 h-8 border-3 border-[#064C3B] border-t-[#FF6B16] rounded-full animate-spin mb-3"></div>
-        <p className="text-sm font-extrabold text-[#064C3B]">جاري تحميل فلوسك...</p>
+        <div className="w-8 h-8 border-3 border-[#C4FF00] border-t-[#FF6B16] rounded-full animate-spin mb-3"></div>
+        <p className="text-sm font-extrabold text-[#C4FF00]">جاري تحميل فلوسك...</p>
       </div>
     );
   }
@@ -141,14 +141,14 @@ export default function DashboardPage() {
   const upcomingItem = summary?.upcoming_installments?.[0];
 
   return (
-    <div className="flex-1 flex flex-col bg-[#F5F6F7] min-h-screen pb-10 select-none">
+    <div className="flex-1 flex flex-col bg-[#050505] min-h-screen pb-10 select-none">
       {/* 1. الترويسة الخضراء الداكنة (#064C3B) كما في الصورة المرجعية */}
-      <div className="bg-[#064C3B] text-white pt-4 pb-8 px-5">
+      <div className="bg-[#111111] text-white pt-4 pb-8 px-5">
         <div className="flex justify-between items-center">
           {/* جرس الإشعارات مع بادج التنبيه الأحمر */}
           <button
             onClick={() => setShowNotificationsModal(true)}
-            className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white relative hover:bg-white/20 transition-colors"
+            className="w-10 h-10 rounded-full bg-[#111111]/10 flex items-center justify-center text-white relative hover:bg-[#111111]/20 transition-colors"
             title="الإشعارات والتنبيهات"
           >
             <Bell className="w-5 h-5 stroke-[2.2]" />
@@ -168,7 +168,7 @@ export default function DashboardPage() {
           {/* أيقونة الحساب الدائرية البيضاء */}
           <Link
             href="/profile"
-            className="w-10 h-10 rounded-full bg-white text-[#064C3B] flex items-center justify-center shadow-sm hover:bg-gray-100 transition-colors"
+            className="w-10 h-10 rounded-full bg-[#111111] text-[#C4FF00] flex items-center justify-center shadow-sm hover:bg-gray-100 transition-colors"
           >
             <User className="w-5 h-5 stroke-[2.5]" />
           </Link>
@@ -176,10 +176,10 @@ export default function DashboardPage() {
       </div>
 
       {/* 2. الحاوية البيضاء المنحنية الرئيسية */}
-      <div className="flex-1 bg-[#F5F6F7] -mt-5 rounded-t-[2.2rem] pt-3 px-4 space-y-3.5 z-10">
+      <div className="flex-1 bg-[#050505] -mt-5 rounded-t-[2.2rem] pt-3 px-4 space-y-3.5 z-10">
         {/* شريط الشهر والتقويم */}
-        <div className="bg-white/80 border border-[#EAECEB] rounded-2xl py-2 px-4 flex items-center justify-between text-xs font-bold text-[#17221F] shadow-xs">
-          <button className="p-1 text-[#7C8581] hover:text-[#064C3B]">
+        <div className="bg-[#111111] border border-[#222222] rounded-2xl py-2 px-4 flex items-center justify-between text-xs font-bold text-white shadow-xs">
+          <button className="p-1 text-[#888888] hover:text-[#C4FF00]">
             <ChevronRight className="w-4 h-4" />
           </button>
 
@@ -189,7 +189,7 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-1 text-[#7C8581]">
+          <div className="flex items-center gap-1 text-[#888888]">
             <Calendar className="w-4 h-4 text-[#8B4513]" />
           </div>
         </div>
@@ -225,7 +225,7 @@ export default function DashboardPage() {
 
             {/* أيقونة المحفظة الجلدية ثلاثية الأبعاد الفاخرة المطابقة للمرجع */}
             <div className="relative w-16 h-13 bg-gradient-to-br from-[#FF9800] to-[#E65100] rounded-2xl shadow-lg border-2 border-white/40 flex items-center justify-center transform -rotate-3 shrink-0">
-              <div className="w-4 h-4 rounded-full bg-white/40 absolute left-2 top-4.5 border border-white/60" />
+              <div className="w-4 h-4 rounded-full bg-[#111111]/40 absolute left-2 top-4.5 border border-white/60" />
               <Wallet className="w-7 h-7 text-white drop-shadow-md" />
             </div>
           </div>
@@ -235,18 +235,18 @@ export default function DashboardPage() {
         <div className="bg-[#FFF8E7] border border-[#F5E6C4] p-5 rounded-[1.75rem] shadow-xs relative overflow-hidden">
           <div className="flex justify-between items-center">
             <div className="space-y-1">
-              <span className="text-xs font-extrabold text-[#17221F]">
+              <span className="text-xs font-extrabold text-white">
                 المتبقي من المرتب
               </span>
 
               <div className="flex items-baseline gap-1.5">
-                <span className="text-3.5xl font-black tracking-tight text-[#17221F]">
+                <span className="text-3.5xl font-black tracking-tight text-white">
                   {currentRemaining.toLocaleString("ar-EG")}
                 </span>
-                <span className="text-sm font-bold text-[#7C8581]">ج.م</span>
+                <span className="text-sm font-bold text-[#888888]">ج.م</span>
               </div>
 
-              <p className="text-[11px] text-[#7C8581] font-semibold pt-0.5">
+              <p className="text-[11px] text-[#888888] font-semibold pt-0.5">
                 {remainingLabel}
               </p>
             </div>
@@ -266,8 +266,8 @@ export default function DashboardPage() {
             onClick={() => setFilterType("both")}
             className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
               filterType === "both"
-                ? "bg-[#064C3B] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
             }`}
           >
             <span>مصروف معاً</span>
@@ -279,8 +279,8 @@ export default function DashboardPage() {
             onClick={() => setFilterType("installments")}
             className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
               filterType === "installments"
-                ? "bg-[#064C3B] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
             }`}
           >
             <span>اقساط</span>
@@ -292,8 +292,8 @@ export default function DashboardPage() {
             onClick={() => setFilterType("expenses")}
             className={`py-3 px-2 rounded-2xl text-xs font-black transition-all flex flex-col items-center justify-center ${
               filterType === "expenses"
-                ? "bg-[#064C3B] text-white shadow-md shadow-[#064C3B]/20"
-                : "bg-white text-[#7C8581] border border-[#EAECEB] hover:border-[#064C3B]"
+                ? "bg-[#111111] text-white shadow-md shadow-[#064C3B]/20"
+                : "bg-[#111111] text-[#888888] border border-[#222222] hover:border-[#C4FF00]"
             }`}
           >
             <span>مصروفات</span>
@@ -302,7 +302,7 @@ export default function DashboardPage() {
         </div>
 
         {/* 6. كارت «إجمالي المصروفات هذا الشهر» المطابق للمرجع */}
-        <div className="bg-white p-4.5 rounded-[1.75rem] border border-[#EAECEB] shadow-xs flex items-center justify-between">
+        <div className="bg-[#111111] p-4.5 rounded-[1.75rem] border border-[#222222] shadow-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-[#E53935] flex items-center gap-0.5">
               <span>↑</span>
@@ -311,22 +311,22 @@ export default function DashboardPage() {
           </div>
 
           <div className="text-left">
-            <span className="text-xs font-bold text-[#17221F] block text-right">
+            <span className="text-xs font-bold text-white block text-right">
               إجمالي المصروفات هذا الشهر
             </span>
             <div className="flex items-baseline gap-1 mt-0.5 justify-end">
-              <span className="text-2xl font-black text-[#17221F]">
+              <span className="text-2xl font-black text-white">
                 {(summary?.expenses?.total ?? 5200).toLocaleString("ar-EG")}
               </span>
-              <span className="text-xs font-bold text-[#7C8581]">ج.م</span>
+              <span className="text-xs font-bold text-[#888888]">ج.م</span>
             </div>
           </div>
         </div>
 
         {/* 7. كارت «الأقساط القادمة» المطابق للمرجع */}
-        <div className="bg-white p-4.5 rounded-[1.75rem] border border-[#EAECEB] shadow-xs space-y-3">
+        <div className="bg-[#111111] p-4.5 rounded-[1.75rem] border border-[#222222] shadow-xs space-y-3">
           <div className="flex justify-between items-center">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#17221F]">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
               <Calendar className="w-4 h-4 text-[#8B4513]" />
               <span>الاقساط القادمة</span>
             </div>
@@ -334,17 +334,17 @@ export default function DashboardPage() {
 
           <div className="flex items-center justify-between pt-1">
             {/* بادج "قادم" الأخضر الفاتح */}
-            <span className="text-[10px] font-bold text-[#1E7E46] bg-[#E8F5E9] px-3 py-1 rounded-full border border-[#C8E6C9]">
+            <span className="text-[10px] font-bold text-[#1E7E46] bg-[#161616] px-3 py-1 rounded-full border border-[#C8E6C9]">
               قادم
             </span>
 
             {/* تفاصيل القسط */}
             <div className="flex items-center gap-3">
               <div className="text-right">
-                <h4 className="text-xs font-extrabold text-[#17221F]">
+                <h4 className="text-xs font-extrabold text-white">
                   {upcomingItem?.title || "قسط الموبايل"}
                 </h4>
-                <span className="text-[10px] text-[#7C8581]">
+                <span className="text-[10px] text-[#888888]">
                   {upcomingItem?.due_date || "25 مايو"}
                 </span>
               </div>
@@ -361,11 +361,11 @@ export default function DashboardPage() {
       {/* Modal تعديل المرتب */}
       {showSalaryModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 border border-[#EAECEB] shadow-xl">
-            <h3 className="text-sm font-bold text-[#064C3B]">تعديل بيانات المرتب</h3>
+          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-6 space-y-4 border border-[#222222] shadow-xl">
+            <h3 className="text-sm font-bold text-[#C4FF00]">تعديل بيانات المرتب</h3>
             <form onSubmit={handleUpdateSalary} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">
+                <label className="block text-xs font-bold text-[#888888] mb-1">
                   قيمة المرتب الشهري (ج.م)
                 </label>
                 <input
@@ -375,12 +375,12 @@ export default function DashboardPage() {
                   value={newSalary}
                   onChange={(e) => setNewSalary(e.target.value)}
                   placeholder="مثال: 12450"
-                  className="clean-input w-full px-3.5 py-2.5 text-sm font-bold text-[#064C3B]"
+                  className="clean-input w-full px-3.5 py-2.5 text-sm font-bold text-[#C4FF00]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#7C8581] mb-1">
+                <label className="block text-xs font-bold text-[#888888] mb-1">
                   يوم القبض في الشهر (1 - 31)
                 </label>
                 <input
@@ -405,7 +405,7 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setShowSalaryModal(false)}
-                  className="px-4 bg-[#F5F6F7] text-[#7C8581] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
+                  className="px-4 bg-[#050505] text-[#888888] py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
                 >
                   إلغاء
                 </button>
@@ -418,22 +418,22 @@ export default function DashboardPage() {
       {/* نافذة الإشعارات والتنبيهات التفاعلية */}
       {showNotificationsModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#EAECEB] shadow-2xl relative">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-3">
+          <div className="bg-[#111111] rounded-3xl max-w-sm w-full p-5 space-y-4 border border-[#222222] shadow-2xl relative">
+            <div className="flex justify-between items-center border-b border-[#222222] pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-[#064C3B]/10 flex items-center justify-center text-[#064C3B]">
+                <div className="w-8 h-8 rounded-full bg-[#111111]/10 flex items-center justify-center text-[#C4FF00]">
                   <Bell className="w-4 h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-[#17221F]">الإشعارات والتنبيهات</h3>
-                  <p className="text-[10px] text-[#7C8581]">تنبيهات الأقساط والميزانية</p>
+                  <h3 className="text-sm font-bold text-white">الإشعارات والتنبيهات</h3>
+                  <p className="text-[10px] text-[#888888]">تنبيهات الأقساط والميزانية</p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowNotificationsModal(false)}
-                className="w-7 h-7 rounded-full bg-[#F5F6F7] hover:bg-gray-200 flex items-center justify-center text-[#7C8581] transition-colors"
+                className="w-7 h-7 rounded-full bg-[#050505] hover:bg-gray-200 flex items-center justify-center text-[#888888] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -443,44 +443,44 @@ export default function DashboardPage() {
             <div className="space-y-2.5 max-h-72 overflow-y-auto no-scrollbar">
               {/* إشعار 1: قسط قادم */}
               <div className="p-3 rounded-2xl bg-orange-50/80 border border-orange-100 flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#FF6B16] text-white flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <Smartphone className="w-4 h-4 stroke-[2.2]" />
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between items-baseline">
-                    <h4 className="text-xs font-bold text-[#17221F]">تنبيه: قسط الموبايل القادم</h4>
-                    <span className="text-[10px] font-bold text-[#FF6B16]">قريباً</span>
+                    <h4 className="text-xs font-bold text-white">تنبيه: قسط الموبايل القادم</h4>
+                    <span className="text-[10px] font-bold text-[#C4FF00]">قريباً</span>
                   </div>
-                  <p className="text-[11px] text-[#7C8581] mt-0.5">
-                    مستحق سداد مبلغ <strong className="text-[#17221F]">1,200 ج.م</strong> في موعد القبض القادم.
+                  <p className="text-[11px] text-[#888888] mt-0.5">
+                    مستحق سداد مبلغ <strong className="text-white">1,200 ج.م</strong> في موعد القبض القادم.
                   </p>
                 </div>
               </div>
 
               {/* إشعار 2: معدل الصرف اليومي */}
               <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-100 flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#064C3B] text-white flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-[#111111] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <CheckCircle2 className="w-4 h-4 stroke-[2.2]" />
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between items-baseline">
-                    <h4 className="text-xs font-bold text-[#17221F]">معدل الصرف اليومي المقترح</h4>
-                    <span className="text-[10px] text-[#064C3B] font-bold">نشط</span>
+                    <h4 className="text-xs font-bold text-white">معدل الصرف اليومي المقترح</h4>
+                    <span className="text-[10px] text-[#C4FF00] font-bold">نشط</span>
                   </div>
-                  <p className="text-[11px] text-[#7C8581] mt-0.5">
-                    معدل الصرف الآمن لميزانيتك هو <strong className="text-[#064C3B]">228 ج.م / يوم</strong> حتى يوم القبض.
+                  <p className="text-[11px] text-[#888888] mt-0.5">
+                    معدل الصرف الآمن لميزانيتك هو <strong className="text-[#C4FF00]">228 ج.م / يوم</strong> حتى يوم القبض.
                   </p>
                 </div>
               </div>
 
               {/* إشعار 3: نصيحة ذكية */}
-              <div className="p-3 rounded-2xl bg-[#F5F6F7] border border-gray-100 flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#E8F5E9] text-[#064C3B] flex items-center justify-center shrink-0 mt-0.5 text-base">
+              <div className="p-3 rounded-2xl bg-[#050505] border border-[#222222] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-[#161616] text-[#C4FF00] flex items-center justify-center shrink-0 mt-0.5 text-base">
                   💡
                 </div>
                 <div className="flex-1">
-                  <h4 className="text-xs font-bold text-[#17221F]">نصيحة توفير هذا الشهر</h4>
-                  <p className="text-[11px] text-[#7C8581] mt-0.5">
+                  <h4 className="text-xs font-bold text-white">نصيحة توفير هذا الشهر</h4>
+                  <p className="text-[11px] text-[#888888] mt-0.5">
                     أعلى بند استهلاك كان الأكل والمطاعم بنسبة 35%، تقليل وجبة واحدة خارج المنزل يوفر لك ~250 ج.م.
                   </p>
                 </div>
@@ -488,11 +488,11 @@ export default function DashboardPage() {
             </div>
 
             {/* زر تفعيل إشعارات المتصفح والموبايل */}
-            <div className="pt-2 border-t border-gray-100">
+            <div className="pt-2 border-t border-[#222222]">
               <button
                 type="button"
                 onClick={requestBrowserNotifications}
-                className="w-full bg-[#064C3B] hover:bg-[#0B6650] active:scale-[0.98] transition-all text-white font-bold text-xs py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm"
+                className="w-full bg-[#111111] hover:bg-[#0B6650] active:scale-[0.98] transition-all text-white font-bold text-xs py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm"
               >
                 <Bell className="w-4 h-4" />
                 <span>
