@@ -8,6 +8,11 @@ export const metadata: Metadata = {
   title: "VANTA — تحكم في فلوسك وأهدافك",
   description: "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بتصميم عصري",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icons/icon-192.png?v=vanta",
+    shortcut: "/favicon.ico?v=vanta",
+    apple: "/icons/icon-192.png?v=vanta",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
