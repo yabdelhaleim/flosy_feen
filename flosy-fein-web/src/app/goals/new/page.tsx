@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { goalApi } from "@/lib/api";
+import { goalApi, getUser } from "@/lib/api";
 import { ArrowRight, Sparkles, Sliders, Wallet } from "lucide-react";
 
 const PLAYBOOKS = [
@@ -24,6 +24,10 @@ export default function NewGoalPage() {
   const [targetAmount, setTargetAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!getUser()) router.push("/auth/login");
+  }, [router]);
 
   // محاكي "ماذا لو؟" (What-If Simulator)
   const totalMinutes = totalHours * 60;

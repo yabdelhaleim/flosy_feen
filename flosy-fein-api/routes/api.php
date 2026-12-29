@@ -48,6 +48,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('goals/{id}', [GoalController::class, 'show']);
     Route::delete('goals/{id}', [GoalController::class, 'destroy']);
     Route::post('goals/{id}/rebalance', [GoalController::class, 'rebalance']);
+    Route::post('goals/{id}/savings', [GoalController::class, 'addSavings']);
     Route::patch('goal-tasks/{taskId}/complete', [GoalController::class, 'completeTask']);
     Route::patch('goal-tasks/{taskId}/postpone', [GoalController::class, 'postponeTask']);
     Route::post('goal-tasks/{taskId}/split', [GoalController::class, 'splitTask']);

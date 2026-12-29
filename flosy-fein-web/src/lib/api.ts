@@ -224,6 +224,13 @@ export const goalApi = {
   remove: async (id: string | number) => {
     return await request(`/goals/${id}`, { method: "DELETE" });
   },
+  addSavings: async (id: string | number, amount: number) => {
+    const res = await request(`/goals/${id}/savings`, {
+      method: "POST",
+      body: JSON.stringify({ amount }),
+    });
+    return res;
+  },
   rebalance: async (id: string | number) => {
     const res = await request(`/goals/${id}/rebalance`, { method: "POST" });
     return res;

@@ -9,6 +9,8 @@ use App\Models\GoalTask;
 use App\Services\GoalService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class GoalController extends Controller
 {
@@ -48,29 +50,35 @@ class GoalController extends Controller
 
     public function store(Request $request)
     {
+        $allowedDomains = array_keys($this->goalService->getPlaybooks());
+
         $validated = $request->validate([
             'title' => 'required|string|max:255',
-            'domain' => 'nullable|string|max:50',
+            'domain' => ['nullable', 'string', Rule::in($allowedDomains)],
             'total_hours' => 'required|numeric|min:1|max:5000',
             'daily_minutes' => 'nullable|integer|min:5|max:720',
-            'start_date' => 'nullable|date',
+            'start_date' => 'nullable|date|after_or_equal:today',
             'deadline' => 'required|date|after_or_equal:today',
-            'target_amount' => 'nullable|numeric|min:0',
+            'target_amount' => 'nullable|numeric|min:0|max:100000000',
         ]);
 
-        $goal = Goal::create([
-            'user_id' => $request->user()->id,
-            'title' => $validated['title'],
-            'domain' => $validated['domain'] ?? 'general',
-            'total_hours' => $validated['total_hours'],
-            'daily_minutes' => $validated['daily_minutes'] ?? 30,
-            'start_date' => $validated['start_date'] ?? Carbon::today()->toDateString(),
-            'deadline' => $validated['deadline'],
-            'target_amount' => $validated['target_amount'] ?? null,
-            'status' => 'active',
-        ]);
+        $goal = DB::transaction(function () use ($request, $validated) {
+            $goal = Goal::create([
+                'user_id' => $request->user()->id,
+                'title' => $validated['title'],
+                'domain' => $validated['domain'] ?? 'general',
+                'total_hours' => $validated['total_hours'],
+                'daily_minutes' => $validated['daily_minutes'] ?? 30,
+                'start_date' => $validated['start_date'] ?? Carbon::today()->toDateString(),
+                'deadline' => $validated['deadline'],
+                'target_amount' => $validated['target_amount'] ?? null,
+                'status' => 'active',
+            ]);
 
-        $this->goalService->generateTasksForGoal($goal);
+            $this->goalService->generateTasksForGoal($goal);
+
+            return $goal;
+        });
 
         return response()->json([
             'status' => 'success',
@@ -81,7 +89,8 @@ class GoalController extends Controller
 
     public function show(Request $request, int $id)
     {
-        $goal = Goal::where('user_id', $request->user()->id)
+        $user = $request->user();
+        $goal = Goal::where('user_id', $user->id)
             ->with('tasks')
             ->findOrFail($id);
 
@@ -89,7 +98,28 @@ class GoalController extends Controller
             'status' => 'success',
             'data' => [
                 'goal' => $goal,
-                'patterns' => $this->goalService->detectPatterns($request->user()->id),
+                'patterns' => $this->goalService->detectPatterns($user->id),
+                'financial_sync' => $this->goalService->getFinancialSync($user, $goal),
+            ],
+        ]);
+    }
+
+    public function addSavings(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:1|max:100000000',
+        ]);
+
+        $goal = Goal::where('user_id', $request->user()->id)->findOrFail($id);
+        $goal->saved_amount = (float) $goal->saved_amount + (float) $validated['amount'];
+        $goal->save();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تحديث الرصيد المدخر للهدف بنجاح 💰',
+            'data' => [
+                'goal' => $goal,
+                'financial_sync' => $this->goalService->getFinancialSync($request->user(), $goal),
             ],
         ]);
     }
@@ -121,22 +151,47 @@ class GoalController extends Controller
 
     public function completeTask(Request $request, int $taskId)
     {
-        $task = GoalTask::where('user_id', $request->user()->id)->findOrFail($taskId);
-        $task->update([
-            'status' => 'completed',
-            'completed_at' => Carbon::now(),
-        ]);
+        return DB::transaction(function () use ($request, $taskId) {
+            $task = GoalTask::where('user_id', $request->user()->id)
+                ->lockForUpdate()
+                ->findOrFail($taskId);
 
-        return response()->json([
-            'status' => 'success',
-            'message' => "عاش! كسبت {$task->xp_earned} XP ⚡",
-            'data' => $task,
-        ]);
+            if ($task->status === 'completed') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تم إنجاز هذه المهمة بالفعل',
+                ], 422);
+            }
+
+            $task->update([
+                'status' => 'completed',
+                'completed_at' => Carbon::now(),
+            ]);
+
+            $goal = $task->goal;
+            if ($goal && $goal->tasks()->where('status', '!=', 'completed')->count() === 0) {
+                $goal->update(['status' => 'completed']);
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => "عاش! كسبت {$task->xp_earned} XP ⚡",
+                'data' => $task,
+            ]);
+        });
     }
 
     public function postponeTask(Request $request, int $taskId)
     {
         $task = GoalTask::where('user_id', $request->user()->id)->findOrFail($taskId);
+
+        if ($task->status === 'completed') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تأجيل مهمة مكتملة',
+            ], 422);
+        }
+
         $task->update([
             'status' => 'postponed',
             'postpone_count' => $task->postpone_count + 1,
@@ -155,6 +210,14 @@ class GoalController extends Controller
     public function splitTask(Request $request, int $taskId)
     {
         $task = GoalTask::where('user_id', $request->user()->id)->findOrFail($taskId);
+
+        if ($task->status === 'completed') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تقسيم مهمة مكتملة',
+            ], 422);
+        }
+
         $subTasks = $this->goalService->splitTask($task);
 
         return response()->json([
@@ -200,16 +263,37 @@ class GoalController extends Controller
 
     public function claimReward(Request $request, int $id)
     {
-        $reward = GoalReward::where('user_id', $request->user()->id)->findOrFail($id);
-        $reward->update([
-            'is_claimed' => true,
-            'claimed_at' => Carbon::now(),
-        ]);
+        return DB::transaction(function () use ($request, $id) {
+            $userId = $request->user()->id;
+            $reward = GoalReward::where('user_id', $userId)
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'مبروك! استمتع بمكافأتك 🏆',
-            'data' => $reward,
-        ]);
+            if ($reward->is_claimed) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'تم استلام هذه المكافأة بالفعل!',
+                ], 422);
+            }
+
+            $availableXp = $this->goalService->getAvailableXp($userId);
+            if ($availableXp < $reward->xp_required) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "نقاطك المتاحة ({$availableXp} XP) غير كافية لاستلام هذه المكافأة ({$reward->xp_required} XP)",
+                ], 422);
+            }
+
+            $reward->update([
+                'is_claimed' => true,
+                'claimed_at' => Carbon::now(),
+            ]);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'مبروك! استمتع بمكافأتك 🏆',
+                'data' => $reward,
+            ]);
+        });
     }
 }

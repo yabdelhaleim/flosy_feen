@@ -3,12 +3,18 @@
 namespace App\Services;
 
 use App\Models\Goal;
+use App\Models\GoalReward;
 use App\Models\GoalTask;
+use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class GoalService
 {
+    public function __construct(protected DashboardService $dashboardService)
+    {
+    }
+
     /**
      * قوالب المجالات الجاهزة (Domain Playbooks) بدون أي تكلفة AI
      */
@@ -58,36 +64,44 @@ class GoalService
      */
     public function generateTasksForGoal(Goal $goal): void
     {
-        $start = Carbon::parse($goal->start_date)->startOfDay();
-        $end = Carbon::parse($goal->deadline)->startOfDay();
-        $days = max(1, $start->diffInDays($end) + 1);
+        DB::transaction(function () use ($goal) {
+            $start = Carbon::parse($goal->start_date)->startOfDay();
+            $end = Carbon::parse($goal->deadline)->startOfDay();
+            $totalDays = max(1, $start->diffInDays($end) + 1);
 
-        $totalMinutes = (int) round($goal->total_hours * 60);
-        $minutesPerDay = max(10, (int) ceil($totalMinutes / $days));
+            // حماية من إنشاء آلاف الصفوف عند اختيار موعد بعيد جداً (حد أقصى 180 مهمة مجدولة)
+            $maxTasks = 180;
+            $stepDays = $totalDays > $maxTasks ? (int) ceil($totalDays / $maxTasks) : 1;
+            $sessionsCount = (int) ceil($totalDays / $stepDays);
 
-        $playbooks = $this->getPlaybooks();
-        $steps = $playbooks[$goal->domain]['steps'] ?? $playbooks['general']['steps'];
-        $stepCount = count($steps);
+            $totalMinutes = (int) round($goal->total_hours * 60);
+            $minutesPerSession = max(10, (int) ceil($totalMinutes / $sessionsCount));
 
-        $remainingMinutes = $totalMinutes;
-        for ($i = 0; $i < $days && $remainingMinutes > 0; $i++) {
-            $date = $start->copy()->addDays($i)->toDateString();
-            $duration = min($minutesPerDay, $remainingMinutes);
-            $stepIndex = (int) floor(($i / $days) * $stepCount);
-            $stepTitle = $steps[min($stepIndex, $stepCount - 1)];
+            $playbooks = $this->getPlaybooks();
+            $steps = $playbooks[$goal->domain]['steps'] ?? $playbooks['general']['steps'];
+            $stepCount = count($steps);
 
-            GoalTask::create([
-                'goal_id' => $goal->id,
-                'user_id' => $goal->user_id,
-                'title' => "{$stepTitle} — {$goal->title} (يوم " . ($i + 1) . ")",
-                'duration_minutes' => $duration,
-                'scheduled_date' => $date,
-                'status' => 'pending',
-                'xp_earned' => max(10, (int) round($duration / 3)),
-            ]);
+            $remainingMinutes = $totalMinutes;
+            for ($i = 0; $i < $sessionsCount && $remainingMinutes > 0; $i++) {
+                $dayOffset = min($totalDays - 1, $i * $stepDays);
+                $date = $start->copy()->addDays($dayOffset)->toDateString();
+                $duration = min($minutesPerSession, $remainingMinutes);
+                $stepIndex = (int) floor(($i / $sessionsCount) * $stepCount);
+                $stepTitle = $steps[min($stepIndex, $stepCount - 1)];
 
-            $remainingMinutes -= $duration;
-        }
+                GoalTask::create([
+                    'goal_id' => $goal->id,
+                    'user_id' => $goal->user_id,
+                    'title' => "{$stepTitle} — {$goal->title} (جلسة " . ($i + 1) . ")",
+                    'duration_minutes' => $duration,
+                    'scheduled_date' => $date,
+                    'status' => 'pending',
+                    'xp_earned' => max(10, (int) round($duration / 3)),
+                ]);
+
+                $remainingMinutes -= $duration;
+            }
+        });
     }
 
     /**
@@ -95,67 +109,72 @@ class GoalService
      */
     public function rebalanceGoal(Goal $goal): int
     {
-        $today = Carbon::today()->toDateString();
-        $end = Carbon::parse($goal->deadline)->startOfDay();
-        if ($end->lt(Carbon::today())) {
-            $end = Carbon::today()->addDays(7);
-            $goal->update(['deadline' => $end->toDateString()]);
-        }
+        return DB::transaction(function () use ($goal) {
+            $today = Carbon::today()->toDateString();
+            $end = Carbon::parse($goal->deadline)->startOfDay();
+            if ($end->lt(Carbon::today())) {
+                $end = Carbon::today()->addDays(7);
+                $goal->update(['deadline' => $end->toDateString()]);
+            }
 
-        $overdueTasks = $goal->tasks()
-            ->where('status', '!=', 'completed')
-            ->where('scheduled_date', '<', $today)
-            ->get();
+            $overdueTasks = $goal->tasks()
+                ->where('status', '!=', 'completed')
+                ->where('scheduled_date', '<', $today)
+                ->get();
 
-        if ($overdueTasks->isEmpty()) {
-            return 0;
-        }
+            if ($overdueTasks->isEmpty()) {
+                return 0;
+            }
 
-        $remainingDays = max(1, Carbon::today()->diffInDays($end) + 1);
-        $count = 0;
+            $remainingDays = max(1, Carbon::today()->diffInDays($end) + 1);
+            $count = 0;
 
-        foreach ($overdueTasks as $index => $task) {
-            $offset = $index % $remainingDays;
-            $newDate = Carbon::today()->addDays($offset)->toDateString();
-            $task->update([
-                'scheduled_date' => $newDate,
-                'status' => 'pending',
-            ]);
-            $count++;
-        }
+            foreach ($overdueTasks as $index => $task) {
+                $offset = $index % $remainingDays;
+                $newDate = Carbon::today()->addDays($offset)->toDateString();
+                $task->update([
+                    'scheduled_date' => $newDate,
+                    'status' => 'pending',
+                ]);
+                $count++;
+            }
 
-        return $count;
+            return $count;
+        });
     }
 
     /**
-     * كاسر المماطلة (Procrastination Breaker): تقسيم المهمة لـ 3 خطوات صغيرة
+     * كاسر المماطلة (Procrastination Breaker): تقسيم المهمة لـ 3 خطوات صغيرة بدون تضخيم الـ XP
      */
     public function splitTask(GoalTask $task): array
     {
-        $baseDuration = max(5, (int) floor($task->duration_minutes / 3));
-        $subTasks = [];
+        return DB::transaction(function () use ($task) {
+            $baseDuration = max(5, (int) floor($task->duration_minutes / 3));
+            $xpPerPart = max(5, (int) ceil($task->xp_earned / 3));
+            $subTasks = [];
 
-        $labels = [
-            'الخطوة 1 (بداية سريعة 5 دقايق): تجهيز وفتح ',
-            'الخطوة 2 (التركيز الأساسي): تنفيذ الجزء الأهم من ',
-            'الخطوة 3 (الإغلاق): مراجعة وإنهاء ',
-        ];
+            $labels = [
+                'الخطوة 1 (بداية 5 دقايق): تجهيز وفتح ',
+                'الخطوة 2 (التركيز): تنفيذ الجزء الأهم من ',
+                'الخطوة 3 (الإغلاق): مراجعة وإنهاء ',
+            ];
 
-        foreach ($labels as $idx => $prefix) {
-            $subTasks[] = GoalTask::create([
-                'goal_id' => $task->goal_id,
-                'user_id' => $task->user_id,
-                'title' => $prefix . $task->title,
-                'duration_minutes' => $idx === 0 ? 5 : $baseDuration,
-                'scheduled_date' => Carbon::today()->addDays($idx === 0 ? 0 : 1)->toDateString(),
-                'status' => 'pending',
-                'xp_earned' => 15,
-            ]);
-        }
+            foreach ($labels as $idx => $prefix) {
+                $subTasks[] = GoalTask::create([
+                    'goal_id' => $task->goal_id,
+                    'user_id' => $task->user_id,
+                    'title' => $prefix . $task->title,
+                    'duration_minutes' => $idx === 0 ? 5 : $baseDuration,
+                    'scheduled_date' => Carbon::today()->addDays($idx === 0 ? 0 : 1)->toDateString(),
+                    'status' => 'pending',
+                    'xp_earned' => $xpPerPart,
+                ]);
+            }
 
-        $task->delete();
+            $task->delete();
 
-        return $subTasks;
+            return $subTasks;
+        });
     }
 
     /**
@@ -190,7 +209,10 @@ class GoalService
 
         $bestBucket = collect($buckets)->sortByDesc('count')->first();
         $totalCompleted = $completed->count();
-        $postponedTasks = GoalTask::where('user_id', $userId)->where('postpone_count', '>=', 3)->where('status', '!=', 'completed')->count();
+        $postponedTasks = GoalTask::where('user_id', $userId)
+            ->where('postpone_count', '>=', 3)
+            ->where('status', '!=', 'completed')
+            ->count();
 
         $insight = $totalCompleted > 0
             ? "أفضل وقت لإنجازك هو {$bestBucket['label']} — ركز مهامك الصعبة في الوقت ده!"
@@ -206,7 +228,78 @@ class GoalService
     }
 
     /**
-     * إحصائيات لوحة الأهداف (Streak, XP, Heatmap, Low Energy Task)
+     * حساب الرصيد المتاح من نقاط الخبرة (المكتسب - المستبدل بالمكافآت)
+     */
+    public function getAvailableXp(int $userId): int
+    {
+        $earned = (int) GoalTask::where('user_id', $userId)
+            ->where('status', 'completed')
+            ->sum('xp_earned');
+
+        $spent = (int) GoalReward::where('user_id', $userId)
+            ->where('is_claimed', true)
+            ->sum('xp_required');
+
+        return max(0, $earned - $spent);
+    }
+
+    /**
+     * الربط المالي (Financial-Goal Sync): حساب تأثير مصروفات "فلوسي فين" على تقريب الهدف
+     */
+    public function getFinancialSync(User $user, Goal $goal): ?array
+    {
+        if (!$goal->target_amount || $goal->target_amount <= 0) {
+            return null;
+        }
+
+        $summary = $this->dashboardService->getSummary($user);
+        $monthlySurplus = (float) ($summary['remaining']['both'] ?? 0);
+
+        $discretionaryExpenses = (float) $user->expenses()
+            ->whereYear('date', Carbon::now()->year)
+            ->whereMonth('date', Carbon::now()->month)
+            ->whereIn('category', ['food', 'entertainment', 'shopping'])
+            ->sum('amount');
+
+        $remainingAmount = max(0, (float) $goal->target_amount - (float) $goal->saved_amount);
+        $dailySurplus = $monthlySurplus > 0 ? ($monthlySurplus / 30) : 0;
+        $potentialExtraDailySaving = $discretionaryExpenses > 0 ? (($discretionaryExpenses * 0.25) / 30) : 0;
+
+        $daysAtCurrentPace = ($dailySurplus > 0 && $remainingAmount > 0)
+            ? (int) ceil($remainingAmount / $dailySurplus)
+            : null;
+
+        $daysWithCut = (($dailySurplus + $potentialExtraDailySaving) > 0 && $remainingAmount > 0)
+            ? (int) ceil($remainingAmount / ($dailySurplus + $potentialExtraDailySaving))
+            : null;
+
+        $daysSaved = ($daysAtCurrentPace !== null && $daysWithCut !== null)
+            ? max(0, $daysAtCurrentPace - $daysWithCut)
+            : 0;
+
+        $suggestedMonthlyCut = round($discretionaryExpenses * 0.25, 0);
+
+        $advice = $remainingAmount <= 0
+            ? 'مبروك! حققت المبلغ المالي المطلوب للهدف بالكامل 🎉'
+            : ($suggestedMonthlyCut > 0 && $daysSaved > 0
+                ? "لو وفرت 25% من مصاريف الرفاهية والأكل ({$suggestedMonthlyCut} ج.م/شهر)، هتوصل لهدفك بدري {$daysSaved} يوم!"
+                : ($monthlySurplus > 0
+                    ? "بناءً على المتبقي من مرتبك ({$monthlySurplus} ج.م)، تقدر تحقق المبلغ خلال {$daysAtCurrentPace} يوم."
+                    : "حدد مرتبك الشهري في حسابي أو قلل مصاريفك لتسريع الوصول للمبلغ المستهدف."));
+
+        return [
+            'target_amount' => (float) $goal->target_amount,
+            'saved_amount' => (float) $goal->saved_amount,
+            'remaining_amount' => $remainingAmount,
+            'monthly_surplus' => $monthlySurplus,
+            'discretionary_expenses' => $discretionaryExpenses,
+            'days_saved_if_cut' => $daysSaved,
+            'advice' => $advice,
+        ];
+    }
+
+    /**
+     * إحصائيات لوحة الأهداف (Streak, XP, Available XP, Heatmap, Low Energy Task)
      */
     public function getDashboardStats(int $userId): array
     {
@@ -215,9 +308,9 @@ class GoalService
             ->get();
 
         $totalXp = (int) $completedTasks->sum('xp_earned');
+        $availableXp = $this->getAvailableXp($userId);
         $level = (int) floor($totalXp / 100) + 1;
 
-        // حساب الـ Streak
         $completedDates = $completedTasks->pluck('completed_at')
             ->filter()
             ->map(fn ($dt) => Carbon::parse($dt)->toDateString())
@@ -235,7 +328,6 @@ class GoalService
             $checkDate->subDay();
         }
 
-        // خريطة الحرارة لآخر 90 يوم
         $heatmap = [];
         $countsByDate = $completedTasks->groupBy(fn ($t) => $t->completed_at ? Carbon::parse($t->completed_at)->toDateString() : $t->scheduled_date->toDateString())
             ->map->count();
@@ -248,7 +340,6 @@ class GoalService
             ];
         }
 
-        // مهمة وضع الطاقة المنخفضة (أصغر مهمة متاحة النهاردة أو قريباً)
         $lowEnergyTask = GoalTask::where('user_id', $userId)
             ->where('status', '!=', 'completed')
             ->orderBy('duration_minutes', 'asc')
@@ -257,6 +348,7 @@ class GoalService
 
         return [
             'xp' => $totalXp,
+            'available_xp' => $availableXp,
             'level' => $level,
             'streak' => $streak,
             'heatmap' => $heatmap,
