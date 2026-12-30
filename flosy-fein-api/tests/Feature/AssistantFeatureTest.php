@@ -371,4 +371,62 @@ class AssistantFeatureTest extends TestCase
             'payload' => $delDraft->json('data.permission_action.payload'),
         ])->assertStatus(200);
     }
+
+    public function test_brainstorming_idea_critique_does_not_hijack_pending_plan_and_handles_pushback(): void
+    {
+        $user = $this->createUser(['salary_amount' => 15000, 'salary_day' => 25]);
+        Sanctum::actingAs($user);
+
+        // 1. نبدأ بسؤال استراتيجي يولد pending_action لخطة جديدة
+        $stratRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'عايز اجيب شركات براندنج تمضي معايا اعمل كده ازاي',
+        ]);
+        $stratRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'strategic_brand_niche')
+            ->assertJsonPath('data.permission_action.type', 'create_goal');
+
+        $pendingAction = $stratRes->json('data.permission_action');
+
+        // 2. المستخدم يدردش ويطرح فورمات محتوى وفيه كلمة "يوم" واسم التطبيق vanta
+        $ideaMessage = 'طب اي رايك في فورمات انا مبرمج وقررت اقدم كونتينت بس مش هشرح تيكنيكال البرمجه اسلوب حيا بيتعاش اساسها البرومبلم سولفنج حل المشاكل هنعمل برامج نحل بيها مشاكل بتقابلني في يوم والي بيقابلني اكيد بيقابلكو فاهم واتكلم عنك مثلا برنامج vanta اي رايك';
+        $critiqueRes = $this->postJson('/api/assistant/chat', [
+            'message' => $ideaMessage,
+            'context' => [
+                'pending_action' => $pendingAction,
+            ],
+        ]);
+
+        $critiqueRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique')
+            ->assertJsonPath('data.permission_action', null);
+
+        $critiqueReply = $critiqueRes->json('data.reply');
+        $this->assertStringNotContainsString('عدّلت المسودة', $critiqueReply);
+        $this->assertStringContainsString('تقييم', $critiqueReply);
+
+        $nextContext = $critiqueRes->json('data.context');
+        $this->assertSame($ideaMessage, $nextContext['last_idea_text'] ?? null);
+
+        // 3. متابعة مع سياق last_idea_text
+        $pushbackMessage = 'انا بدردش معاك ده اقتراح عايزك تقولي كويس ولا لا';
+        $pushbackWithCtx = $this->postJson('/api/assistant/chat', [
+            'message' => $pushbackMessage,
+            'context' => $nextContext,
+        ]);
+        $pushbackWithCtx->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique')
+            ->assertJsonPath('data.permission_action', null);
+        $this->assertStringContainsString('تقييم', $pushbackWithCtx->json('data.reply'));
+
+        // 4. متابعة بدون last_idea_text في الـ context للتحقق من استرجاع الفكرة من DB (AssistantMessage)
+        $pushbackDbFallback = $this->postJson('/api/assistant/chat', [
+            'message' => $pushbackMessage,
+            'context' => [],
+        ]);
+        $pushbackDbFallback->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique')
+            ->assertJsonPath('data.permission_action', null);
+        $this->assertStringContainsString('تقييم', $pushbackDbFallback->json('data.reply'));
+        $this->assertStringNotContainsString('مقدرتش أربط', $pushbackDbFallback->json('data.reply'));
+    }
 }

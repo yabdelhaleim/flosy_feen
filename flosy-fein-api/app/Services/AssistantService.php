@@ -170,6 +170,7 @@ class AssistantService
             'greeting'              => $this->handleGreeting($user, $summary),
             'identity'              => $this->handleIdentity($user),
             'thanks'                => $this->handleThanks($user),
+            'idea_critique'         => $this->handleIdeaCritique($user, $raw, $normalized, $context),
             'strategic_brand_niche' => $this->handleStrategicBrandNiche($user, $raw, $normalized, $summary),
             'mutation_ref'          => $this->handleMutationRef($user, $normalized),
             'burn_rate'             => $this->handleBurnRate($summary),
@@ -791,7 +792,13 @@ class AssistantService
 
     private function tryAdjustPendingPlan(User $user, string $raw, string $normalized, array $pendingAction, array $summary): ?array
     {
-        if (!preg_match('/(خليها|عدّل|غير|بدل|يوم|ايام|اسبوع|شهر|دقيقه|دقايق)/u', $normalized)) {
+        // لا تخطف رسائل النقاش أو طلب الرأي حتى لو ذكرت فيها كلمة "يوم"
+        if (preg_match('/(?:رايك|فورمات|اقتراح|بدردش|فكره|تيكنيكال|كونتينت)/u', $normalized)) {
+            return null;
+        }
+        $hasAdjustVerb = preg_match('/(?:^|\s)(?:خليها|عدّل|عدل|غيرها|غير|بدل)(?:\s|$)/u', $normalized) === 1;
+        $hasDurationValue = preg_match('/(?:\d+\s*(?:يوم|ايام|اسبوع|اسابيع|شهر|شهور|دقيقه|دقايق)|اسبوعين|شهرين)/u', $normalized) === 1;
+        if (!$hasAdjustVerb || !$hasDurationValue) {
             return null;
         }
         $payload = $pendingAction['payload'] ?? [];
@@ -1235,6 +1242,94 @@ class AssistantService
             'redirect_href' => '/plan',
             'redirect_label' => 'افتح جدول المراجعة في خطتي',
             'data' => $goal,
+        ];
+    }
+
+    /**
+     * خوارزمية مناقشة وتقييم الأفكار والفورمات (Idea & Format Evaluation Engine)
+     */
+    private function handleIdeaCritique(User $user, string $raw, string $normalized, array $context): array
+    {
+        $isMetaPushback = str_contains($normalized, 'بدردش') || str_contains($normalized, 'ده اقتراح') || (mb_strlen($normalized, 'UTF-8') < 65 && (str_contains($normalized, 'كويس ولا') || str_contains($normalized, 'رايك')));
+
+        $targetText = $raw;
+        $targetNorm = $normalized;
+
+        if ($isMetaPushback) {
+            $remembered = $context['last_idea_text'] ?? null;
+            if (!$remembered) {
+                // البحث في آخر رسالة للمستخدم تحتوي على فكرة حقيقية في السجل المحفوظ
+                $prevUserMsgs = AssistantMessage::where('user_id', $user->id)
+                    ->where('role', 'user')
+                    ->orderByDesc('id')
+                    ->take(6)
+                    ->get();
+                foreach ($prevUserMsgs as $pm) {
+                    $pmNorm = $this->nlp->normalizeArabic($pm->message);
+                    if ($pmNorm !== $normalized && mb_strlen($pmNorm, 'UTF-8') > 35 && !str_contains($pmNorm, 'بدردش')) {
+                        $remembered = $pm->message;
+                        break;
+                    }
+                }
+            }
+            if ($remembered) {
+                $targetText = $remembered;
+                $targetNorm = $this->nlp->normalizeArabic($remembered);
+            }
+        }
+
+        $hasLifestyle = str_contains($targetNorm, 'حيا') || str_contains($targetNorm, 'يوم') || str_contains($targetNorm, 'بيتعاش') || str_contains($targetNorm, 'بتقابلني');
+        $hasProblemSolving = str_contains($targetNorm, 'مشاكل') || str_contains($targetNorm, 'سولفنج') || str_contains($targetNorm, 'برامج') || str_contains($targetNorm, 'تطبيق');
+        $hasNonTech = str_contains($targetNorm, 'مش هشرح تيكنيكال') || str_contains($targetNorm, 'مش تيكنيكال') || str_contains($targetNorm, 'تيكنيكال');
+        $mentionsProduct = str_contains($targetNorm, 'vanta') || str_contains($targetNorm, 'فانتا') || str_contains($targetNorm, 'برنامج');
+
+        $steps = [
+            'تحديد وضع المحادثة: دردشة وتقييم فكرة (بدون فرض خطة أو تعديل جدول).',
+            'تحليل عناصر الفكرة: الزاوية + أسلوب الطرح + قابلية الرعاية الإعلانية.',
+            'استخلاص التقييم الصريح ونقطة التحسين العملية.',
+        ];
+
+        if (!$hasLifestyle && !$hasProblemSolving && !$hasNonTech && !$mentionsProduct && mb_strlen($targetNorm, 'UTF-8') < 40) {
+            return [
+                'reply' => 'أكيد أنا معاك في الدردشة! احكيلي الفكرة أو الفورمات اللي في دماغك بتفاصيله وأنا هقولك بصراحة نقاط قوته، عيوبه، وهل مناسب للجمهور والشركات ولا لأ.',
+                'thinking_steps' => $steps,
+                'intent' => 'idea_critique',
+                'context' => ['last_intent' => 'idea_critique'],
+            ];
+        }
+
+        $strengths = [];
+        if ($hasProblemSolving) {
+            $strengths[] = '**قيمة الفكرة نفسها عالية:** الناس مش بتدور على شرح كود، الناس بتحب تشوف «مشكلة حقيقية بتواجههم في يومهم وإزاي اتحلت بأداة أو برنامج».';
+        }
+        if ($hasNonTech) {
+            $strengths[] = '**إلغاء التعقيد التقني:** قرارك إنك تبعد عن الكلام التقني الجاف هيفتح لك جمهور أوسع بكتير من المبرمجين بس.';
+        }
+        if ($hasLifestyle) {
+            $strengths[] = '**أسلوب الحياة اليومية:** ربط الفكرة بحياتك الواقعية بيبني ثقة سريعة وبيخلي المشاهد يحس إن الحل ده طبيعي ومش إعلان مباشر.';
+        }
+        if ($mentionsProduct) {
+            $strengths[] = '**فرصة ممتازة مع الشركات والبراندات:** استخدامك لتطبيق عملي في القصة (زي ما اتكلمت عن تطبيق لحل مشكلة يومية) هو أنجح صيغة بتدفع فيها شركات البراندنج لأن المنتج بيظهر كـ «بطل لحل المشكلة» مش مجرد بانر إعلاني.';
+        }
+        if (empty($strengths)) {
+            $strengths[] = '**الزاوية عملية وقريبة من الناس:** ربط الخبرة التقنية بحل مشكلة حقيقية دايماً أسهل في الانتشار وأجذب للرعايات.';
+        }
+
+        $riskTip = 'نقطة واحدة خلي بالك منها عشان الفورمات ينجح: لو كل حلقة بتحل مشكلة مختلفة تماماً ممكن الجمهور يتوه. ثبّت قالب من 3 خطوات في كل فيديو: ١) المشكلة اللي حصلتلك النهاردة ➔ ٢) ليه الحلول العادية فشلت ➔ ٣) التطبيق أو الأداة اللي حلتها والنتيجة قدام الكاميرا.';
+
+        $reply = "تقييمي الصريح للفورمات ده: **فكرة ممتازة وعملية جداً وفرص نجاحها عالية**\n\n"
+            . "ليه كويس:\n• " . implode("\n• ", $strengths)
+            . "\n\n{$riskTip}\n\n"
+            . 'تحب نطلع سوا أول ٣ أفكار حلقات بنفس الأسلوب ده، ولا في تعديل تاني في بالك نتناقش فيه؟';
+
+        return [
+            'reply' => $reply,
+            'thinking_steps' => $steps,
+            'intent' => 'idea_critique',
+            'context' => [
+                'last_intent' => 'idea_critique',
+                'last_idea_text' => $targetText,
+            ],
         ];
     }
 

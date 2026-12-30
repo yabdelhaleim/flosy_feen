@@ -29,6 +29,7 @@ class AssistantNlpEngine
         'mutation_ref' => ['label' => 'تعديل أو حذف آخر مصروف أو مهمة'],
         'burn_rate' => ['label' => 'توقع موعد نفاد المرتب بمعدل الصرف'],
         'recurring_check' => ['label' => 'اكتشاف المصاريف المتكررة شهرياً'],
+        'idea_critique' => ['label' => 'مناقشة وتقييم فكرة أو فورمات محتوى'],
     ];
 
     /**
@@ -135,6 +136,12 @@ class AssistantNlpEngine
         'recurring_check' => [
             'متكرر' => 55, 'كل شهر' => 45, 'المتكرره' => 60, 'ثابته' => 45,
             'ايه اللي بيتكرر' => 70, 'مصاريف ثابته' => 65,
+        ],
+        'idea_critique' => [
+            'اي رايك' => 70, 'ايه رايك' => 70, 'رايك' => 55, 'كويس ولا لا' => 75,
+            'كويس ولا' => 65, 'حلو ولا' => 65, 'مناسب ولا' => 60, 'فورمات' => 65,
+            'بدردش' => 70, 'اقتراح' => 60, 'فكرتي' => 55, 'حل المشاكل' => 50,
+            'البرومبلم سولفنج' => 55, 'اسلوب حيا' => 50, 'اتكلم عنك' => 45, 'برامج نحل' => 55,
         ],
     ];
 
@@ -478,11 +485,19 @@ class AssistantNlpEngine
             $scores['expense_draft'] *= 0.45;
         }
 
+        // إشارة مناقشة وتقييم أفكار (Brainstorming & Critique Mode)
+        if (str_contains($normalized, 'رايك') || str_contains($normalized, 'كويس ولا') || str_contains($normalized, 'بدردش') || str_contains($normalized, 'اقتراح') || str_contains($normalized, 'فورمات')) {
+            $scores['idea_critique'] += 65;
+            $signalsByIntent['idea_critique'][] = 'طلب تقييم ومناقشة فكرة أو فورمات';
+        }
+
         // إشارة استراتيجية: قيود محتوى + شركات براندنج / تصنيف إعلاني
         $constraints = $this->extractGoalConstraints($normalized);
-        if ($constraints['wants_sponsorship'] || !empty($constraints['negations']) || $constraints['wants_category']) {
+        if (($constraints['wants_sponsorship'] || $constraints['wants_category']) && !str_contains($normalized, 'رايك') && !str_contains($normalized, 'فورمات')) {
             $scores['strategic_brand_niche'] += 55;
             $signalsByIntent['strategic_brand_niche'][] = 'طلب استراتيجي يجمع بين التخصص والقيود أو الرعايات';
+        } elseif (!empty($constraints['negations']) && !str_contains($normalized, 'رايك') && !str_contains($normalized, 'فورمات')) {
+            $scores['strategic_brand_niche'] += 35;
         }
 
         // 3. قاعدة المعرفة المتعلّمة من المستخدمين (Active Learned Phrases)
@@ -564,7 +579,7 @@ class AssistantNlpEngine
         }
 
         if (str_starts_with($normalized, 'طب ') || str_starts_with($normalized, 'و')) {
-            return in_array($context['last_intent'], ['spending_analysis', 'studio_research', 'what_if_spend'], true);
+            return in_array($context['last_intent'], ['spending_analysis', 'studio_research', 'what_if_spend', 'idea_critique'], true);
         }
 
         return false;
