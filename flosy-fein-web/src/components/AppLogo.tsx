@@ -17,7 +17,7 @@ export default function AppLogo({
         style={{ width: iconDim, height: iconDim }}
       >
         <Image
-          src="/logo.jpg"
+          src="/vanta-logo.jpg"
           alt="VANTA"
           width={iconDim}
           height={iconDim}

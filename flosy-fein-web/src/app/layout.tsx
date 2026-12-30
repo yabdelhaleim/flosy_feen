@@ -9,9 +9,9 @@ export const metadata: Metadata = {
   description: "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بتصميم عصري",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icons/icon-192.png?v=vanta",
+    icon: "/icons/vanta-192.png?v=vanta",
     shortcut: "/favicon.ico?v=vanta",
-    apple: "/icons/icon-192.png?v=vanta",
+    apple: "/icons/vanta-192.png?v=vanta",
   },
   appleWebApp: {
     capable: true,

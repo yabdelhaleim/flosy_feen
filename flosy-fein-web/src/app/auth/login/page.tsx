@@ -40,7 +40,7 @@ export default function LoginPage() {
         <div className="text-center space-y-3">
           <div className="inline-block p-1.5 rounded-3xl bg-[#141414] border border-[#C4FF00]/45 shadow-[0_0_30px_rgba(196,255,0,0.22)]">
             <Image
-              src="/logo.jpg"
+              src="/vanta-logo.jpg"
               alt="VANTA"
               width={112}
               height={112}

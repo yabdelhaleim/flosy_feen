@@ -24,7 +24,7 @@ const DEFAULT_SLIDES: OnboardingSlide[] = [
     title: "سجل مصاريفك بالصوت في ثواني!",
     subtitle: "كأنك بتسجل فويس نوت لصاحبك",
     description: "قول: «صرفت 50 جنيه قهوة» والتطبيق هيفهم ويسجلها في بند المصروفات لوحده بدون كتابة.",
-    image: "/logo.jpg",
+    image: "/vanta-logo.jpg",
   },
   {
     id: 2,
@@ -33,7 +33,7 @@ const DEFAULT_SLIDES: OnboardingSlide[] = [
     title: "حقق أهدافك بالهندسة العكسية!",
     subtitle: "خطة يومية تتأقلم معاك لوحدها",
     description: "اكتب هدفك والموعد النهائي، والنظام يقسمه خطوات يومية—ولو فاتك يوم يعيد التوزيع تلقائياً ومعاه وضع الطاقة المنخفضة.",
-    image: "/logo.jpg",
+    image: "/vanta-logo.jpg",
   },
   {
     id: 3,
@@ -42,7 +42,7 @@ const DEFAULT_SLIDES: OnboardingSlide[] = [
     title: "عروض حصرية لمستخدمي VANTA",
     subtitle: "خصومات تصل لـ 30% مع شركائنا",
     description: "استمتع بأقوى العروض الحصرية على المشتريات الشهرية والتقسيط من خلال شبكة شركائنا المعتمدين.",
-    image: "/logo.jpg",
+    image: "/vanta-logo.jpg",
     ctaText: "تفقد العروض الحالية",
     ctaLink: "https://floseyfeen.remotelly1.site",
   },
@@ -53,7 +53,7 @@ const DEFAULT_SLIDES: OnboardingSlide[] = [
     title: "فلوسك وأهدافك في مكان واحد",
     subtitle: "مصروفات · أقساط · أهداف يومية",
     description: "اعرف المتبقي من مرتبك لحظة بلحظة، والتزم بأهدافك اليومية عشان تبقى دايماً أفضل من الأمس.",
-    image: "/logo.jpg",
+    image: "/vanta-logo.jpg",
   },
 ];
 

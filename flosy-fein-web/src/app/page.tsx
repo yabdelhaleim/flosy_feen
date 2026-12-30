@@ -108,7 +108,7 @@ export default function DashboardPage() {
     return (
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-6 select-none">
         <Image
-          src="/logo.jpg"
+          src="/vanta-logo.jpg"
           alt="VANTA"
           width={96}
           height={96}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flosy-fein-v1';
+const CACHE_NAME = 'vanta-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
