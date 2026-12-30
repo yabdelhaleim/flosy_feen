@@ -30,13 +30,21 @@ class GrowthCopilotService
             $start = Carbon::today();
             $end = $start->copy()->addDays($duration - 1);
 
+            $competitors = collect($data['competitor_sources'] ?? [])
+                ->map(fn ($c) => trim((string) $c))
+                ->filter()
+                ->unique()
+                ->take(3)
+                ->values()
+                ->all();
+
             $campaign = GrowthCampaign::create([
                 'user_id' => $user->id,
                 'title' => $data['title'],
                 'domain' => $data['domain'],
                 'objective' => $data['objective'],
-                'source_identifier' => $data['source_identifier'] ?? null,
-                'competitor_sources' => $data['competitor_sources'] ?? [],
+                'source_identifier' => !empty($data['source_identifier']) ? trim((string) $data['source_identifier']) : null,
+                'competitor_sources' => $competitors,
                 'baseline_value' => (float) ($data['baseline_value'] ?? 0),
                 'current_value' => (float) ($data['baseline_value'] ?? 0),
                 'target_gain' => (float) $data['target_gain'],
@@ -116,7 +124,6 @@ class GrowthCopilotService
         $pace = $this->computePaceMetrics($campaign);
         $latestSnapshot = $campaign->snapshots()->orderBy('snapshot_date', 'desc')->first();
 
-        // لو آخر مزامنة عدّى عليها أكتر من 12 ساعة، نحدّث تلقائياً للمجالات المربوطة بـ API
         if (
             in_array($campaign->domain, ['content', 'coding']) &&
             $campaign->source_identifier &&
@@ -134,11 +141,14 @@ class GrowthCopilotService
             'insights' => [],
         ];
 
-        if ($campaign->domain === 'content' && $campaign->source_identifier) {
-            try {
-                $adapterData = $this->runContentAdapter($user, $campaign);
-            } catch (\Throwable) {
-            }
+        try {
+            $adapterData = match ($campaign->domain) {
+                'content' => $this->runContentAdapter($user, $campaign),
+                'coding' => $this->runCodingAdapter($campaign),
+                'business', 'finance' => $this->runFinancialAdapter($user, $campaign),
+                default => $adapterData,
+            };
+        } catch (\Throwable) {
         }
 
         $coach = $this->buildProactiveCoach($campaign, $pace, $adapterData);
@@ -207,11 +217,20 @@ class GrowthCopilotService
     private function runDomainAdapter(User $user, GrowthCampaign $campaign, ?float $manualValue): array
     {
         if ($manualValue !== null) {
-            return [
+            $base = [
                 'metric_value' => $manualValue,
                 'secondary' => ['source' => 'manual_update'],
                 'insights' => [],
             ];
+            if ($campaign->domain === 'content' && $campaign->source_identifier) {
+                try {
+                    $content = $this->runContentAdapter($user, $campaign);
+                    $content['metric_value'] = $manualValue;
+                    return $content;
+                } catch (\Throwable) {
+                }
+            }
+            return $base;
         }
 
         return match ($campaign->domain) {
@@ -227,12 +246,18 @@ class GrowthCopilotService
     }
 
     /**
-     * محوّل صناعة المحتوى (YouTube API / RSS + 48h Rescue + DNA + Competitor Gap)
+     * محوّل صناعة المحتوى (YouTube + 48h Rescue + DNA + Competitor Gap + Creator Budget Sync)
      */
     private function runContentAdapter(User $user, GrowthCampaign $campaign): array
     {
+        $budgetSync = $this->computeCreatorBudgetSync($user, $campaign, 0, 0);
+
         if (empty($campaign->source_identifier)) {
-            return ['metric_value' => $campaign->current_value, 'secondary' => [], 'insights' => []];
+            return [
+                'metric_value' => $campaign->current_value,
+                'secondary' => [],
+                'insights' => ['budget_sync' => $budgetSync],
+            ];
         }
 
         $channelData = $this->studioService->analyzeChannel($user, $campaign->source_identifier);
@@ -245,14 +270,19 @@ class GrowthCopilotService
             default => (float) ($ch['subscribers'] ?? $ch['avg_recent_views'] ?? $campaign->current_value),
         };
 
-        // 1. طبيب الـ 48 ساعة على آخر فيديو
+        // 1. طبيب الـ 48 ساعة على آخر فيديو (مع 3 عناوين بديلة إذا كان ضعيفاً)
         $latestRescue = $this->inspectLatestVideo($videos, (int) ($ch['avg_recent_views'] ?? 0));
 
-        // 2. بصمة القناة (أقوى الكلمات والمواضيع في قناتك)
+        // 2. بصمة القناة (أقوى المواضيع + أنسب مدة + أفضل يوم وساعة ذروة)
         $dna = $this->analyzeChannelDNA($videos);
 
-        // 3. رادار فجوة المنافسين
+        // 3. رادار فجوة المنافسين (حتى 3 منافسين في آخر 30 يوم)
         $gaps = $this->findCompetitorGaps($user, $videos, $campaign->competitor_sources ?? []);
+
+        // 4. حاسبة تكلفة النمو والعائد (Creator Budget Sync)
+        $recentViews = (int) collect($videos)->sum('views');
+        $gainedUnits = max(0, (int) round($metricValue - $campaign->baseline_value));
+        $budgetSync = $this->computeCreatorBudgetSync($user, $campaign, $recentViews, $gainedUnits);
 
         return [
             'metric_value' => $metricValue,
@@ -267,12 +297,13 @@ class GrowthCopilotService
                 'latest_video_check' => $latestRescue,
                 'dna' => $dna,
                 'competitor_gaps' => $gaps,
+                'budget_sync' => $budgetSync,
             ],
         ];
     }
 
     /**
-     * محوّل البرمجة (GitHub Public API مجاني 100% بدون مفتاح)
+     * محوّل البرمجة (GitHub Public API مجاني 100%)
      */
     private function runCodingAdapter(GrowthCampaign $campaign): array
     {
@@ -353,7 +384,39 @@ class GrowthCopilotService
     }
 
     /**
-     * طبيب الـ 48 ساعة للفيديو الأخير
+     * حاسبة تكلفة النمو والعائد (Creator Budget Sync)
+     */
+    private function computeCreatorBudgetSync(
+        User $user,
+        GrowthCampaign $campaign,
+        int $recentViews,
+        int $gainedUnits
+    ): array {
+        $start = Carbon::parse($campaign->start_date)->toDateString();
+        $end = Carbon::today()->toDateString();
+
+        $campaignExpenses = (float) $user->expenses()
+            ->whereDate('date', '>=', $start)
+            ->whereDate('date', '<=', $end)
+            ->sum('amount');
+
+        $costPer1kViews = $recentViews > 0 ? round(($campaignExpenses / $recentViews) * 1000, 2) : 0;
+        $costPerUnit = $gainedUnits > 0 ? round($campaignExpenses / $gainedUnits, 2) : 0;
+
+        return [
+            'total_expenses' => round($campaignExpenses, 2),
+            'cost_per_1k_views' => $costPer1kViews,
+            'cost_per_unit' => $costPerUnit,
+            'note' => $campaignExpenses > 0
+                ? ($gainedUnits > 0
+                    ? "إجمالي مصاريف الفترة {$campaignExpenses} ج.م — متوسط تكلفة كل وحدة نمو {$costPerUnit} ج.م"
+                    : "مصاريفك المسجلة خلال الحملة {$campaignExpenses} ج.م ({$costPer1kViews} ج.م لكل 1,000 مشاهدة)")
+                : 'سجّل مصاريف التصوير أو الإعلانات في صفحة المصاريف لحساب تكلفة كل 1,000 مشاهدة تلقائياً 💰',
+        ];
+    }
+
+    /**
+     * طبيب الـ 48 ساعة للفيديو الأخير (إنقاذ بـ 3 عناوين بديلة أو ركوب الموجة)
      */
     private function inspectLatestVideo(array $videos, int $avgViews): ?array
     {
@@ -363,47 +426,68 @@ class GrowthCopilotService
         $latest = $videos[0];
         $views = (int) ($latest['views'] ?? 0);
         $ratio = round($views / max(1, $avgViews), 2);
+        $title = (string) ($latest['title'] ?? '');
 
-        if ($ratio >= 1.4) {
+        if ($ratio >= 1.5) {
             return [
                 'status' => 'double_down',
-                'title' => $latest['title'],
+                'title' => $title,
                 'ratio' => $ratio,
-                'message' => "فيديو «{$latest['title']}» ضارب ({$ratio}x متوسطك)! اعمل منه جزء تاني أو Short خلال 48 ساعة لركوب الموجة 🔥",
-                'suggested_action' => "جزء تاني / Short من: {$latest['title']}",
+                'message' => "فيديو «{$title}» ضارب ({$ratio}x متوسطك)! اعمل منه جزء تاني أو Short خلال 48 ساعة لركوب الموجة 🔥",
+                'suggested_action' => "جزء تاني / Short من: {$title}",
+                'alternative_titles' => [],
             ];
         }
 
-        if ($ratio < 0.65) {
-            $ideas = $this->studioService->scoreTitle($latest['title']);
+        if ($ratio < 0.6) {
+            $currentScore = $this->studioService->scoreTitle($title);
+            $altCandidates = [
+                "السر الحقيقي وراء {$title} — ما لم يخبرك به أحد!",
+                "لماذا يفشل الجميع في {$title}؟ (3 حلول عملية)",
+                "تجربة حقيقية: كيف تحصل على أفضل نتيجة من {$title} في 2026",
+            ];
+            $alternatives = array_map(function ($alt) {
+                $scored = $this->studioService->scoreTitle($alt);
+                return ['title' => $alt, 'score' => $scored['score']];
+            }, $altCandidates);
+            usort($alternatives, fn ($a, $b) => $b['score'] <=> $a['score']);
+
             return [
                 'status' => 'rescue',
-                'title' => $latest['title'],
+                'title' => $title,
                 'ratio' => $ratio,
-                'message' => "آخر فيديو «{$latest['title']}» أقل من متوسطك ({$ratio}x) — جرّب تغيير العنوان أو الصورة المصغرة الآن! (تقييم العنوان الحالي: {$ideas['score']}/99)",
-                'suggested_action' => "تحديث عنوان وصورة: {$latest['title']}",
+                'message' => "إنقاذ سريع 🚑: فيديو «{$title}» أقل من 60% من متوسطك ({$ratio}x). غيّر العنوان فوراً قبل توقف الخوارزمية (التقييم الحالي: {$currentScore['score']}/99):",
+                'suggested_action' => "تحديث عنوان: {$alternatives[0]['title']}",
+                'alternative_titles' => $alternatives,
             ];
         }
 
         return [
             'status' => 'healthy',
-            'title' => $latest['title'],
+            'title' => $title,
             'ratio' => $ratio,
-            'message' => "أداء آخر فيديو «{$latest['title']}» مستقر ({$ratio}x من متوسط القناة).",
+            'message' => "أداء آخر فيديو «{$title}» مستقر ({$ratio}x من متوسط القناة).",
             'suggested_action' => null,
+            'alternative_titles' => [],
         ];
     }
 
     /**
-     * تحليل بصمة القناة (أقوى المواضيع وأفضل وقت نشر)
+     * تحليل بصمة القناة (أقوى المواضيع + أنسب مدة + ساعة الذروة)
      */
     private function analyzeChannelDNA(array $videos): array
     {
         if (empty($videos)) {
-            return ['top_keywords' => [], 'best_day' => null];
+            return [
+                'top_keywords' => [],
+                'best_day' => null,
+                'peak_hour' => null,
+                'best_length_label' => null,
+                'top_video' => null,
+            ];
         }
 
-        $topVideos = collect($videos)->sortByDesc('views')->take(5)->values()->all();
+        $topVideos = collect($videos)->sortByDesc('views')->take(8)->values()->all();
         $keywords = [];
         $stopwords = ['في', 'من', 'على', 'إلى', 'عن', 'مع', 'هذا', 'هذه', 'و', 'أو', 'ما', 'لا', 'the', 'and', 'for', 'to', 'in'];
 
@@ -418,23 +502,63 @@ class GrowthCopilotService
         arsort($keywords);
 
         $daysCount = [];
-        foreach ($topVideos as $v) {
+        $hoursViews = [];
+        $lengthBuckets = [
+            'shorts' => ['label' => 'Shorts (أقل من 60 ثانية)', 'views' => 0, 'count' => 0],
+            'sweet_spot' => ['label' => 'متوسط مثالي (5–8 دقايق)', 'views' => 0, 'count' => 0],
+            'medium' => ['label' => 'قصير (1–5 دقايق)', 'views' => 0, 'count' => 0],
+            'long' => ['label' => 'طويل (+8 دقايق)', 'views' => 0, 'count' => 0],
+        ];
+
+        foreach ($videos as $v) {
+            $views = (int) ($v['views'] ?? 0);
             if (!empty($v['published_at'])) {
                 $dayName = Carbon::parse($v['published_at'])->locale('ar')->dayName;
-                $daysCount[$dayName] = ($daysCount[$dayName] ?? 0) + 1;
+                $daysCount[$dayName] = ($daysCount[$dayName] ?? 0) + $views;
+            }
+            if (isset($v['published_hour'])) {
+                $h = (int) $v['published_hour'];
+                $hoursViews[$h] = ($hoursViews[$h] ?? 0) + $views;
+            }
+            $sec = (int) ($v['duration_seconds'] ?? 0);
+            if ($sec > 0) {
+                $key = $sec <= 60 ? 'shorts' : ($sec < 300 ? 'medium' : ($sec <= 480 ? 'sweet_spot' : 'long'));
+                $lengthBuckets[$key]['views'] += $views;
+                $lengthBuckets[$key]['count']++;
             }
         }
+
         arsort($daysCount);
+        arsort($hoursViews);
+
+        $bestLengthLabel = null;
+        $bestAvg = 0;
+        foreach ($lengthBuckets as $b) {
+            if ($b['count'] > 0) {
+                $avg = $b['views'] / $b['count'];
+                if ($avg > $bestAvg) {
+                    $bestAvg = $avg;
+                    $bestLengthLabel = $b['label'];
+                }
+            }
+        }
+
+        $peakHourNum = array_key_first($hoursViews);
+        $peakHourLabel = $peakHourNum !== null
+            ? Carbon::createFromTime((int) $peakHourNum, 0)->format('g:i A')
+            : null;
 
         return [
             'top_keywords' => array_slice(array_keys($keywords), 0, 5),
             'best_day' => array_key_first($daysCount),
+            'peak_hour' => $peakHourLabel,
+            'best_length_label' => $bestLengthLabel,
             'top_video' => $topVideos[0]['title'] ?? null,
         ];
     }
 
     /**
-     * رادار فجوة المنافسين (مواضيع نجحت عند المنافس ولم تغطها بعد)
+     * رادار فجوة المنافسين (حتى 3 منافسين في آخر 30 يوم)
      */
     private function findCompetitorGaps(User $user, array $myVideos, array $competitors): array
     {
@@ -443,14 +567,26 @@ class GrowthCopilotService
         }
 
         $myText = mb_strtolower(implode(' ', array_column($myVideos, 'title')));
+        $cutoff30Days = Carbon::now()->subDays(30);
         $gaps = [];
 
-        foreach (array_slice($competitors, 0, 2) as $comp) {
+        foreach (array_slice($competitors, 0, 3) as $comp) {
             try {
                 $compData = $this->studioService->analyzeChannel($user, trim((string) $comp));
                 $avg = max(100, (int) ($compData['channel']['avg_recent_views'] ?? 100));
-                foreach ($compData['videos'] ?? [] as $v) {
-                    if (($v['views'] ?? 0) >= $avg * 1.2) {
+                $compTitle = $compData['channel']['title'] ?? $comp;
+
+                $candidates = collect($compData['videos'] ?? [])
+                    ->filter(fn ($v) => !empty($v['published_at']) && Carbon::parse($v['published_at'])->gte($cutoff30Days))
+                    ->values();
+
+                if ($candidates->isEmpty()) {
+                    $candidates = collect($compData['videos'] ?? []);
+                }
+
+                foreach ($candidates as $v) {
+                    $views = (int) ($v['views'] ?? 0);
+                    if ($views >= $avg * 1.3) {
                         $words = preg_split('/\s+/u', mb_strtolower($v['title'] ?? '')) ?: [];
                         $overlap = 0;
                         foreach ($words as $w) {
@@ -459,11 +595,13 @@ class GrowthCopilotService
                             }
                         }
                         if ($overlap <= 1) {
+                            $formattedViews = number_format($views);
                             $gaps[] = [
-                                'competitor' => $compData['channel']['title'] ?? $comp,
+                                'competitor' => $compTitle,
                                 'title' => $v['title'],
-                                'views' => $v['views'] ?? 0,
+                                'views' => $views,
                                 'url' => $v['url'] ?? '',
+                                'pitch' => "المنافس «{$compTitle}» حقق {$formattedViews} مشاهدة على موضوع «{$v['title']}» وأنت لم تغطه بعد!",
                             ];
                         }
                     }
@@ -472,11 +610,12 @@ class GrowthCopilotService
             }
         }
 
+        usort($gaps, fn ($a, $b) => $b['views'] <=> $a['views']);
         return array_slice($gaps, 0, 3);
     }
 
     /**
-     * 3. المدرب الاستباقي الموحد: يحوّل الأرقام لقرار يومي واضح
+     * 3. المدرب الاستباقي الموحد + التكيّف التلقائي (Dynamic Pace Coach)
      */
     private function buildProactiveCoach(GrowthCampaign $campaign, array $pace, array $adapterData): array
     {
@@ -484,6 +623,7 @@ class GrowthCopilotService
         $actionTitle = '';
         $actionHook = '';
         $priorityFocus = '';
+        $adjustedPlan = null;
 
         $insights = $adapterData['insights'] ?? [];
 
@@ -492,6 +632,12 @@ class GrowthCopilotService
             $priorityFocus = 'ضع تارجت أكبر للمرحلة القادمة للحفاظ على الزخم.';
         } elseif ($pace['status_badge'] === 'behind') {
             $headline = "محتاجين نسرّع الوتيرة ⚡: معدلك {$pace['current_daily_rate']}/يوم والمطلوب {$pace['required_daily_rate']}/يوم.";
+            $adjustedPlan = match ($campaign->domain) {
+                'content' => "تعديل الخطة للأيام المتبقية ({$pace['days_remaining']} يوم): انشر 1 فيديو طويل + 3 Shorts أسبوعياً مركزة على أعلى مواضيعك لجذب أسرع نمو.",
+                'coding' => "تعديل الخطة: قسّم العمل إلى Push يومي صغير (25 دقيقة) لمدة {$pace['days_remaining']} يوم متصلة.",
+                'business', 'finance' => "تعديل الخطة: خفّض مصاريف الرفاهية 20% وتابع 3 عملاء محتملين يومياً حتى نهاية الخطة.",
+                default => "تعديل الخطة: خصص 30 دقيقة يومياً مع المراجعة المتباعدة لإغلاق الفجوة في {$pace['days_remaining']} يوم.",
+            };
         } elseif ($pace['status_badge'] === 'ahead') {
             $headline = "أداء استثنائي! أنت سابق الخطة بـ {$pace['progress_pct']}% مقابل {$pace['expected_pct']}% متوقع 🚀";
         } else {
@@ -506,7 +652,7 @@ class GrowthCopilotService
             $topTopic = $dna['top_keywords'][0] ?? $campaign->title;
             if (!empty($gaps)) {
                 $gapTitle = $gaps[0]['title'];
-                $priorityFocus = "المنافسين حققوا مشاهدات عالية في «{$gapTitle}» وأنت لسه مغطيتوش.";
+                $priorityFocus = $gaps[0]['pitch'];
                 $actionTitle = "نسخة مطورة من: {$gapTitle}";
                 $actionHook = "الكل بيتكلم عن الموضوع ده بس محدش شرح النقطة العملية اللي هتشوفها دلوقتي...";
             } elseif ($rescue && ($rescue['status'] ?? '') === 'double_down') {
@@ -515,7 +661,7 @@ class GrowthCopilotService
                 $actionHook = "بعد التفاعل الكبير على الفيديو اللي فات، دي أهم خطوة مكملة لازم تعرفها...";
             } else {
                 $priorityFocus = $campaign->objective === 'subscribers'
-                    ? "لجلب مشتركين جدد: ركز على مواضيع «{$topTopic}» بصيغة Short + فيديو حل مشكلة واضح."
+                    ? "لجلب مشتركين جدد: ركز على «{$topTopic}» بصيغة Short + فيديو حل مشكلة واضح."
                     : "لزيادة المشاهدات: استثمر في أقوى كلمة عندك «{$topTopic}» مع عنوان برقم واضح.";
                 $actionTitle = "فيديو مركز عن «{$topTopic}» — 3 أسرار عملية";
                 $actionHook = "لو مهتم بـ {$topTopic}، الـ 3 خطوات دول هيوفروا عليك شهور من التجربة...";
@@ -542,6 +688,7 @@ class GrowthCopilotService
         return [
             'headline' => $headline,
             'priority_focus' => $priorityFocus,
+            'adjusted_plan' => $adjustedPlan,
             'daily_action' => [
                 'title' => $actionTitle,
                 'hook' => $actionHook,

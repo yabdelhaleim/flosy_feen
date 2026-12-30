@@ -596,13 +596,13 @@ class ContentStudioService
             $plRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/playlistItems', [
                 'part' => 'snippet',
                 'playlistId' => $uploadsPlaylist,
-                'maxResults' => 10,
+                'maxResults' => 30,
                 'key' => $apiKey,
             ]);
             $vIds = collect($plRes->json('items') ?? [])->pluck('snippet.resourceId.videoId')->filter()->all();
             if (!empty($vIds)) {
                 $vRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/videos', [
-                    'part' => 'statistics,snippet',
+                    'part' => 'statistics,snippet,contentDetails',
                     'id' => implode(',', $vIds),
                     'key' => $apiKey,
                 ]);
@@ -610,11 +610,17 @@ class ContentStudioService
                     $views = (int) ($v['statistics']['viewCount'] ?? 0);
                     $likes = (int) ($v['statistics']['likeCount'] ?? 0);
                     $comments = (int) ($v['statistics']['commentCount'] ?? 0);
+                    $publishedAt = Carbon::parse($v['snippet']['publishedAt']);
+                    $durationIso = $v['contentDetails']['duration'] ?? '';
+                    $durationSec = $this->parseIsoDurationSeconds($durationIso);
+
                     $videos[] = [
                         'id' => $v['id'],
                         'title' => $v['snippet']['title'] ?? '',
                         'thumbnail' => $v['snippet']['thumbnails']['medium']['url'] ?? '',
-                        'published_at' => Carbon::parse($v['snippet']['publishedAt'])->toDateString(),
+                        'published_at' => $publishedAt->toDateString(),
+                        'published_hour' => $publishedAt->hour,
+                        'duration_seconds' => $durationSec,
                         'views' => $views,
                         'likes' => $likes,
                         'comments' => $comments,
@@ -626,7 +632,7 @@ class ContentStudioService
             }
         }
 
-        $avgViewsLast10 = !empty($videos) ? (int) round(collect($videos)->avg('views')) : 0;
+        $avgViewsLast10 = !empty($videos) ? (int) round(collect($videos)->take(10)->avg('views')) : 0;
 
         return [
             'channel' => [
@@ -699,7 +705,7 @@ class ContentStudioService
                     ];
                 }
 
-                $avgViews = !empty($videos) ? (int) round(collect($videos)->avg('views')) : 0;
+                $avgViews = !empty($videos) ? (int) round(collect($videos)->take(10)->avg('views')) : 0;
 
                 return [
                     'channel' => [
@@ -711,11 +717,28 @@ class ContentStudioService
                         'video_count' => count($videos),
                         'avg_recent_views' => $avgViews,
                     ],
-                    'videos' => array_slice($videos, 0, 10),
+                    'videos' => array_slice($videos, 0, 15),
                 ];
             } catch (\Throwable) {
                 return null;
             }
         });
+    }
+
+    /**
+     * تحويل صيغة مدة يوتيوب (ISO 8601 مثل PT5M30S) إلى ثوانٍ
+     */
+    private function parseIsoDurationSeconds(string $iso): int
+    {
+        if (empty($iso)) {
+            return 0;
+        }
+        if (preg_match('/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/', $iso, $m)) {
+            $h = (int) ($m[1] ?? 0);
+            $min = (int) ($m[2] ?? 0);
+            $s = (int) ($m[3] ?? 0);
+            return ($h * 3600) + ($min * 60) + $s;
+        }
+        return 0;
     }
 }

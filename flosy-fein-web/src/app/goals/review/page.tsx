@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goalApi, getUser } from "@/lib/api";
+import GoalsSubNav from "@/components/GoalsSubNav";
 import { ArrowRight, Trophy, Plus, CheckCircle2, Zap, BarChart2 } from "lucide-react";
 
 export default function WeeklyReviewPage() {
@@ -87,20 +88,16 @@ export default function WeeklyReviewPage() {
         </div>
       )}
 
-      <div className="flex items-center gap-3">
-        <Link
-          href="/goals"
-          className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white hover:border-[#C4FF00]"
-        >
-          <ArrowRight className="w-5 h-5" />
-        </Link>
+      <div className="flex items-center justify-between">
         <div>
           <p className="text-[10px] font-bold tracking-[0.2em] text-[#C4FF00] uppercase">
             WEEKLY AUTO-REVIEW
           </p>
-          <h1 className="text-xl font-black">المراجعة الأسبوعية والمكافآت 🏆</h1>
+          <h1 className="text-2xl font-black mt-0.5">المراجعة والمكافآت 🏆</h1>
         </div>
       </div>
+
+      <GoalsSubNav />
 
       {/* بطاقة ملخص الأسبوع */}
       <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-5">

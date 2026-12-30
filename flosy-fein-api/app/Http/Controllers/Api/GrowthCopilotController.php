@@ -49,13 +49,25 @@ class GrowthCopilotController extends Controller
             'duration_days' => 'required|integer|min:7|max:365',
         ]);
 
-        $campaign = $this->copilotService->createCampaign($request->user(), $validated);
+        try {
+            $campaign = $this->copilotService->createCampaign($request->user(), $validated);
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'تم إطلاق خطة النمو الذكية وربط المتابعة اليومية 🚀',
-            'data' => $campaign,
-        ], 201);
+            return response()->json([
+                'status' => 'success',
+                'message' => 'تم إطلاق خطة النمو الذكية وربط المتابعة اليومية 🚀',
+                'data' => $campaign,
+            ], 201);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 
     public function show(Request $request, int $id)
@@ -89,10 +101,15 @@ class GrowthCopilotController extends Controller
                 'message' => 'تم تحديث الأرقام وحساب الخطة اليومية ⚡',
                 'data' => $result,
             ]);
-        } catch (\Throwable $e) {
+        } catch (\InvalidArgumentException | \RuntimeException $e) {
             return response()->json([
                 'status' => 'error',
-                'message' => $e->getMessage() ?: 'تعذر سحب الأرقام، تأكد من الرابط أو حدّث الرقم يدوياً.',
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'تعذر سحب الأرقام، تأكد من الرابط أو حدّث الرقم يدوياً.',
             ], 422);
         }
     }
