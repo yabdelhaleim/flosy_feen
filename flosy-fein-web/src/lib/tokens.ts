@@ -1,0 +1,33 @@
+export const TOKENS = {
+  colors: {
+    bg: "#050505",
+    surface: "#141414",
+    elevated: "#1D1D1D",
+    borderSubtle: "#2A2A2A",
+    borderStrong: "#3A3A3A",
+    textPrimary: "#FFFFFF",
+    textSecondary: "#9A9A9A",
+    textDisabled: "#666666",
+    primary: "#C4FF00",
+    onPrimary: "#050505",
+    danger: "#FF2357",
+    warning: "#F99C00",
+    success: "#00BB7F",
+    barSegments: ["#8C8C8C", "#ADADAD", "#CECECE", "#ECECEC"] as const,
+  },
+  radius: {
+    sm: 8,
+    md: 12,
+    lg: 16,
+    full: 999,
+  },
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    base: 16,
+    lg: 20,
+    xl: 24,
+    xxl: 32,
+  },
+} as const;

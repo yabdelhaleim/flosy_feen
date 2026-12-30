@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\InstallmentController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\SummaryController;
 use App\Http\Controllers\Api\GoalController;
 use App\Http\Controllers\Api\ContentStudioController;
 use App\Http\Controllers\Api\GrowthCopilotController;
@@ -24,9 +25,11 @@ Route::middleware('auth:sanctum')->group(function () {
     // Auth
     Route::post('auth/logout', [AuthController::class, 'logout']);
 
-    // Profile & Salary
+    // Profile & Salary & Account Data
     Route::get('profile', [ProfileController::class, 'show']);
     Route::put('profile', [ProfileController::class, 'update']);
+    Route::get('account/export', [ProfileController::class, 'exportData']);
+    Route::delete('account', [ProfileController::class, 'destroyAccount']);
 
     // Expenses CRUD
     Route::apiResource('expenses', ExpenseController::class);
@@ -38,8 +41,9 @@ Route::middleware('auth:sanctum')->group(function () {
         [InstallmentController::class, 'markAsPaid']
     );
 
-    // Dashboard & Summary
+    // Dashboard & Unified Summary
     Route::get('dashboard', [DashboardController::class, 'index']);
+    Route::get('summary', [SummaryController::class, 'index']);
 
     // Goals & Smart Tracker
     Route::get('goals/review/weekly', [GoalController::class, 'weeklyReview']);

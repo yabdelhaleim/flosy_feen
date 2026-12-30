@@ -102,7 +102,14 @@ export const authApi = {
   },
 };
 
-// 📊 Dashboard API
+// 📊 Unified Summary & Dashboard API
+export const summaryApi = {
+  get: async () => {
+    const res = await request("/summary");
+    return res.data;
+  },
+};
+
 export const dashboardApi = {
   getSummary: async (month?: string) => {
     const query = month ? `?month=${month}` : "";
@@ -134,6 +141,17 @@ export const expenseApi = {
   }) => {
     const res = await request("/expenses", {
       method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+
+  update: async (
+    id: number,
+    data: Partial<{ title: string; amount: number; category: string; date: string; description?: string }>
+  ) => {
+    const res = await request(`/expenses/${id}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
     return res.data;
@@ -198,6 +216,18 @@ export const profileApi = {
     });
     setUser(res.data);
     return res.data;
+  },
+
+  exportData: async () => {
+    const res = await request("/account/export");
+    return res.data;
+  },
+
+  deleteAccount: async (confirmation: string) => {
+    return await request("/account", {
+      method: "DELETE",
+      body: JSON.stringify({ confirmation }),
+    });
   },
 };
 

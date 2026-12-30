@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation";
 import { Target, Bot, Wrench, Trophy } from "lucide-react";
 
 const NAV_ITEMS = [
-  { href: "/goals", label: "١. يومي الآن", icon: Target, exact: true },
-  { href: "/goals/copilot", label: "٢. النمو والأدوات", icon: Bot, matchPrefixes: ["/goals/copilot", "/goals/studio"] },
-  { href: "/goals/review", label: "٣. مراجعتي ومكافآتي", icon: Trophy, matchPrefixes: ["/goals/review"] },
+  { href: "/plan", label: "خطتي", icon: Target, exact: true },
+  { href: "/goals/copilot", label: "النمو والأدوات", icon: Bot, matchPrefixes: ["/goals/copilot", "/goals/studio"] },
+  { href: "/review", label: "مراجعتي", icon: Trophy, matchPrefixes: ["/review"] },
 ];
 
 export default function GoalsSubNav() {

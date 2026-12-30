@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import BottomNav from "@/components/BottomNav";
 import PhoneMockupWrapper from "@/components/PhoneMockupWrapper";
-import OnboardingSlider from "@/components/OnboardingSlider";
 import AppUpdateBanner from "@/components/AppUpdateBanner";
 import "./globals.css";
 
@@ -68,7 +67,6 @@ export default function RootLayout({
       <body className="min-h-screen bg-[#050505] text-white antialiased" suppressHydrationWarning>
         <PhoneMockupWrapper>
           <AppUpdateBanner />
-          <OnboardingSlider />
           {children}
           <BottomNav />
         </PhoneMockupWrapper>

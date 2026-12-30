@@ -11,18 +11,31 @@ use Illuminate\Support\Facades\DB;
 class InstallmentService
 {
     /**
-     * جلب كل الأقساط مع دفعاتها، مع إمكانية الفلترة بحالة القسط
+     * جلب كل الأقساط مع دفعاتها؛ الحالة تُشتق دائماً من paid_at و due_date
      */
     public function getAll(?string $status = null)
     {
-        $query = Auth::user()->installments()->with(['payments' => function ($q) use ($status) {
-            if ($status) {
-                $q->where('status', $status);
+        $today = Carbon::today()->toDateString();
+
+        $installments = Auth::user()->installments()->with(['payments' => function ($q) use ($status, $today) {
+            if ($status === 'paid') {
+                $q->whereNotNull('paid_at');
+            } elseif ($status === 'overdue') {
+                $q->whereNull('paid_at')->whereDate('due_date', '<', $today);
+            } elseif ($status === 'upcoming') {
+                $q->whereNull('paid_at')->whereDate('due_date', '>=', $today);
             }
             $q->orderBy('due_date', 'asc');
-        }]);
+        }])->latest()->get();
 
-        return $query->latest()->get();
+        // توحيد حقل status المعروض في الاستجابة من البيانات الفعلية
+        $installments->each(function ($inst) {
+            $inst->payments->each(function ($p) {
+                $p->status = $p->computed_status;
+            });
+        });
+
+        return $installments;
     }
 
     /**
@@ -31,20 +44,16 @@ class InstallmentService
     public function store(array $data): Installment
     {
         return DB::transaction(function () use ($data) {
-            // 1. إنشاء القسط الأساسي
             $installment = Auth::user()->installments()->create($data);
 
-            // 2. توليد الدفعات
             $startDate = Carbon::parse($data['start_date']);
 
             if ($data['type'] === 'one_time') {
-                // قسط لمرة واحدة -> دفعة واحدة فقط
                 $installment->payments()->create([
                     'due_date' => $startDate->toDateString(),
                     'status'   => 'upcoming',
                 ]);
             } else {
-                // قسط متكرر -> توليد دفعات بعدد الشهور
                 $totalMonths = (int) $data['total_installments'];
                 $payments = [];
 
@@ -70,7 +79,6 @@ class InstallmentService
      */
     public function markPaymentAsPaid(Installment $installment, InstallmentPayment $payment): InstallmentPayment
     {
-        // التأكد أن الدفعة تنتمي لهذا القسط فعلاً
         if ($payment->installment_id !== $installment->id) {
             abort(404, 'الدفعة غير تابعة لهذا القسط');
         }
@@ -83,9 +91,6 @@ class InstallmentService
         return $payment;
     }
 
-    /**
-     * حذف القسط (سيحذف كل دفعاته تلقائياً بسبب cascadeOnDelete)
-     */
     public function delete(Installment $installment): void
     {
         $installment->delete();
