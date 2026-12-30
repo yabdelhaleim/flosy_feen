@@ -140,4 +140,24 @@ class AssistantFeatureTest extends TestCase
             'category' => 'food',
         ]);
     }
+
+    public function test_conversational_greetings_identity_and_thanks_reply_naturally(): void
+    {
+        $user = $this->createUser(['name' => 'يوسف']);
+        Sanctum::actingAs($user);
+
+        $greet = $this->postJson('/api/assistant/chat', ['message' => 'اهلا']);
+        $greet->assertStatus(200)->assertJsonPath('data.intent', 'greeting');
+        $this->assertStringContainsString('يوسف', $greet->json('data.reply'));
+
+        $how = $this->postJson('/api/assistant/chat', ['message' => 'كيف حالك']);
+        $how->assertStatus(200)->assertJsonPath('data.intent', 'greeting');
+
+        $who = $this->postJson('/api/assistant/chat', ['message' => 'اسمك اي']);
+        $who->assertStatus(200)->assertJsonPath('data.intent', 'identity');
+        $this->assertStringContainsString('VANTA', $who->json('data.reply'));
+
+        $thx = $this->postJson('/api/assistant/chat', ['message' => 'شكرا']);
+        $thx->assertStatus(200)->assertJsonPath('data.intent', 'thanks');
+    }
 }

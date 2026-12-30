@@ -41,6 +41,9 @@ class AssistantService
         $intent = $this->classifyIntent($normalized);
 
         return match ($intent) {
+            'greeting'         => $this->handleGreeting($user, $summary),
+            'identity'         => $this->handleIdentity($user),
+            'thanks'           => $this->handleThanks($user),
             'what_if_spend'    => $this->handleWhatIfSpend($user, $raw, $normalized, $summary),
             'expense_draft'    => $this->handleExpenseDraft($raw, $normalized, $summary),
             'account_due'      => $this->handleAccountDue($summary),
@@ -55,7 +58,7 @@ class AssistantService
             'studio_research'  => $this->handleStudioResearch($user, $raw, $normalized, $context),
             'study_summarize'  => $this->handleStudySummarize($user, $raw),
             'app_guide'        => $this->handleAppGuide($normalized),
-            default            => $this->handleSmartOverview($user, $summary),
+            default            => $this->handleSmartOverview($user, $raw, $summary),
         };
     }
 
@@ -100,6 +103,15 @@ class AssistantService
 
     private function classifyIntent(string $n): string
     {
+        if (preg_match('/^(اهلا|السلام|سلام|صباح|مساء|هاي|هلو|ازيك|عامل ايه|كيف حالك|اخبارك|مرحبا)/u', $n) || str_contains($n, 'كيف حالك') || str_contains($n, 'عامل ايه') || str_contains($n, 'ازيك')) {
+            return 'greeting';
+        }
+        if (str_contains($n, 'اسمك') || str_contains($n, 'مين انت') || str_contains($n, 'انت مين') || str_contains($n, 'تقدر تعمل') || str_contains($n, 'بتعمل ايه')) {
+            return 'identity';
+        }
+        if (preg_match('/^(شكرا|تسلم|عاش|ممتاز|تمام|حبيبي|يعطيك العافيه)/u', $n)) {
+            return 'thanks';
+        }
         if (preg_match('/https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/\S+/i', $n) || str_contains($n, 'لخص') || str_contains($n, 'تلخيص')) {
             return 'study_summarize';
         }
@@ -842,33 +854,61 @@ class AssistantService
         ];
     }
 
-    private function handleSmartOverview(User $user, array $summary): array
+    private function handleGreeting(User $user, array $summary): array
+    {
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        $remToday = number_format((float) ($summary['budget']['remaining_today'] ?? 0), 0);
+        $done = (int) ($summary['today_tasks']['completed'] ?? 0);
+        $total = (int) ($summary['today_tasks']['total'] ?? 0);
+
+        $reply = "أهلاً بيك يا {$firstName}! أنا تمام وجاهز أساعدك.";
+        if ($summary['salary']['is_set'] ?? false) {
+            $reply .= " فاضل لك النهاردة {$remToday} ج.م، ومهامك {$done} من {$total}. تحب نبدأ بإيه؟";
+        } else {
+            $reply .= ' قولي عايز نرتب مصاريفك ولا نعمل خطة هدف جديدة؟';
+        }
+
+        return [
+            'reply' => $reply,
+            'thinking_steps' => ['١. الترحيب بالمستخدم وقراءة ملخص يومه السريع.'],
+            'intent' => 'greeting',
+        ];
+    }
+
+    private function handleIdentity(User $user): array
+    {
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        return [
+            'reply' => "أنا مساعد VANTA الشخصي يا {$firstName}. أقدر أحسبلك فاضل لك كام النهاردة، أتابع أقساطك، أحسبلك تأثير أي شراء قبل ما تدفع، وأعملك خطة كاملة لأي هدف بعد ما آخد إذنك.",
+            'thinking_steps' => ['١. التعريف بهوية المساعد وقدراته الأساسية في الماليات والأهداف.'],
+            'intent' => 'identity',
+        ];
+    }
+
+    private function handleThanks(User $user): array
+    {
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        return [
+            'reply' => "العفو يا {$firstName}! تحت أمرك في أي وقت لو حابب تراجع ميزانيتك أو تعدّل خطتك.",
+            'thinking_steps' => ['١. الرد على الشكر والحفاظ على سياق المحادثة.'],
+            'intent' => 'thanks',
+        ];
+    }
+
+    private function handleSmartOverview(User $user, string $raw, array $summary): array
     {
         $thinking = [
-            '١. فحص شامل لحالتك الحالية (المرتب، الأقساط، الهدف النشط).',
-            '٢. تطبيق مصفوفة الأولويات لاقتراح أنسب خطوة تالية.',
+            '١. تحليل الرسالة ومحاولة ربطها ببيانات الحساب أو الأهداف.',
+            '٢. لم تتطابق مع أمر مالي أو هدفي محدد — تقديم توجيه واضح بناءً على الرسالة.',
         ];
 
-        if (!($summary['salary']['is_set'] ?? false)) {
-            $reply = 'أهلاً بيك! أول خطوة عشان أقدر أساعدك صح هي تسجيل مرتبك ويوم القبض، أو تقولي هنا عايز تعمل خطة لإيه وأنا أجهزهالك فوراً.';
-            $link = ['label' => 'سجّل المرتب', 'href' => '/money'];
-        } elseif (!($summary['active_goal'] ?? null)) {
-            $remToday = number_format((float) ($summary['budget']['remaining_today'] ?? 0), 0);
-            $reply = "فاضل لك النهاردة {$remToday} ج.م، بس لسه معندكش هدف نشط. قولي عايز توصل لإيه (مثلاً: «عايز أتعلم برمجة في شهر») وأنا هجهزلك الخطة!";
-            $link = ['label' => 'افتح خطتي', 'href' => '/plan'];
-        } else {
-            $remToday = number_format((float) ($summary['budget']['remaining_today'] ?? 0), 0);
-            $done = (int) ($summary['today_tasks']['completed'] ?? 0);
-            $total = (int) ($summary['today_tasks']['total'] ?? 0);
-            $reply = "وضعك النهاردة: فاضل لك {$remToday} ج.م للصرف، وخلصت {$done} من {$total} مهام. تقدر تسألني «عليا كام النهاردة؟» أو «لو اشتريت حاجة بـ 500 جنيه» أو تطلب خطة جديدة.";
-            $link = null;
-        }
+        $short = mb_substr(trim($raw), 0, 40, 'UTF-8');
+        $reply = "فهمت رسالتك «{$short}»، بس عشان أساعدك صح قولي حاجة محددة زي: «عليا كام النهاردة؟»، «صرفت 85 جنيه كافيه»، أو «عايز أعمل خطة أتعلم برمجة في شهر».";
 
         return [
             'reply' => $reply,
             'thinking_steps' => $thinking,
             'intent' => 'smart_overview',
-            'link' => $link,
         ];
     }
 
