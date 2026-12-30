@@ -6,7 +6,13 @@ import { useRouter } from "next/navigation";
 import { assistantApi, getUser, summaryApi } from "@/lib/api";
 import { formatMoney } from "@/lib/formatters";
 import { AppBar, Card, Chip, Toast } from "@/components/ui";
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronUp, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronUp, Reply, RotateCcw, Send, Sparkles, X } from "lucide-react";
+
+interface ReplyPreview {
+  id: string;
+  role: "user" | "assistant";
+  excerpt: string;
+}
 
 interface ChatMessage {
   id: string;
@@ -33,6 +39,8 @@ interface ChatMessage {
   originalPhrase?: string;
   learnedNote?: string;
   link?: { label: string; href: string } | null;
+  replyTo?: ReplyPreview | null;
+  context?: Record<string, any> | null;
 }
 
 const QUICK_PROMPTS = [
@@ -63,8 +71,19 @@ export default function AssistantPage() {
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [correctionOpenId, setCorrectionOpenId] = useState<string | null>(null);
   const [context, setContext] = useState<Record<string, any>>({});
+  const [replyingTo, setReplyingTo] = useState<ReplyPreview | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [swipeState, setSwipeState] = useState<{ id: string; offset: number } | null>(null);
   const [toast, setToast] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const touchTrackRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    locked: "x" | "y" | null;
+    offset: number;
+  } | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -82,6 +101,10 @@ export default function AssistantPage() {
         if (s) setSummary(s);
         if (Array.isArray(hist) && hist.length > 0) {
           setMessages(hist);
+          const lastWithContext = [...hist].reverse().find((m: ChatMessage) => m.context);
+          if (lastWithContext?.context) {
+            setContext(lastWithContext.context);
+          }
           return;
         }
 
@@ -131,21 +154,55 @@ export default function AssistantPage() {
     setMessages((prev) => [...prev, botMsg]);
   };
 
+  const selectReplyTarget = (msg: ChatMessage) => {
+    const cleaned = msg.text.replace(/\s+/g, " ").trim();
+    const excerpt = cleaned.length > 100 ? `${cleaned.slice(0, 97)}...` : cleaned;
+    setReplyingTo({ id: msg.id, role: msg.role, excerpt });
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try {
+        navigator.vibrate(15);
+      } catch {
+        // ignore vibration restrictions
+      }
+    }
+    setTimeout(() => inputRef.current?.focus(), 40);
+  };
+
+  const scrollToMessage = (targetId: string) => {
+    const el = document.getElementById(`chat-msg-${targetId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedId(targetId);
+    setTimeout(() => setHighlightedId((cur) => (cur === targetId ? null : cur)), 1600);
+  };
+
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     if (!text || sending) return;
 
-    if (!textOverride) setInput("");
+    const activeReply = !textOverride ? replyingTo : null;
+    if (!textOverride) {
+      setInput("");
+      setReplyingTo(null);
+    }
+
+    const tempUserId = `u-${Date.now()}`;
     const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+      id: tempUserId,
       role: "user",
       text,
+      replyTo: activeReply,
     };
     setMessages((prev) => [...prev, userMsg]);
     setSending(true);
 
     try {
-      const res = await assistantApi.chat(text, context);
+      const res = await assistantApi.chat(text, context, activeReply?.id);
+      if (res?.user_message_id) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempUserId ? { ...m, id: String(res.user_message_id) } : m))
+        );
+      }
       appendBotResponse(res);
     } catch (err: any) {
       setMessages((prev) => [
@@ -207,6 +264,7 @@ export default function AssistantPage() {
     try {
       await assistantApi.clearHistory();
       setContext({});
+      setReplyingTo(null);
       setMessages([
         {
           id: "welcome",
@@ -318,21 +376,105 @@ export default function AssistantPage() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-36">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3 pb-44">
         {messages.map((msg) => {
           const isUser = msg.role === "user";
           const isThinkingOpen = Boolean(expandedThinking[msg.id]);
           const isCorrectionOpen = correctionOpenId === msg.id;
+          const activeOffset = swipeState?.id === msg.id ? swipeState.offset : 0;
+          const swipeProgress = Math.min(1, Math.abs(activeOffset) / 42);
+          const isHighlighted = highlightedId === msg.id;
 
           return (
-            <div key={msg.id} className={`flex ${isUser ? "justify-start" : "justify-end"}`}>
+            <div
+              key={msg.id}
+              id={`chat-msg-${msg.id}`}
+              onTouchStart={(e) => {
+                if (e.touches.length !== 1) return;
+                touchTrackRef.current = {
+                  id: msg.id,
+                  startX: e.touches[0].clientX,
+                  startY: e.touches[0].clientY,
+                  locked: null,
+                  offset: 0,
+                };
+              }}
+              onTouchMove={(e) => {
+                const track = touchTrackRef.current;
+                if (!track || track.id !== msg.id || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - track.startX;
+                const dy = e.touches[0].clientY - track.startY;
+
+                if (track.locked === null) {
+                  if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                    track.locked = "y";
+                    return;
+                  }
+                  if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                    track.locked = "x";
+                  } else {
+                    return;
+                  }
+                }
+                if (track.locked !== "x") return;
+
+                const clamped = Math.max(-64, Math.min(64, dx));
+                track.offset = clamped;
+                setSwipeState({ id: msg.id, offset: clamped });
+              }}
+              onTouchEnd={() => {
+                const track = touchTrackRef.current;
+                touchTrackRef.current = null;
+                setSwipeState(null);
+                if (track && track.id === msg.id && Math.abs(track.offset) >= 42) {
+                  selectReplyTarget(msg);
+                }
+              }}
+              onTouchCancel={() => {
+                touchTrackRef.current = null;
+                setSwipeState(null);
+              }}
+              className={`relative flex items-center touch-pan-y ${isUser ? "justify-start" : "justify-end"}`}
+            >
+              {/* أيقونة سهم الـ Reply أثناء السحب */}
+              {activeOffset !== 0 && (
+                <div
+                  className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-opacity pointer-events-none ${
+                    activeOffset < 0 ? "left-1" : "right-1"
+                  } ${swipeProgress >= 1 ? "bg-[#C4FF00] text-[#050505]" : "bg-[#1D1D1D] text-[#C4FF00] border border-[#C4FF00]/40"}`}
+                  style={{ opacity: swipeProgress }}
+                >
+                  <Reply className="w-4 h-4" />
+                </div>
+              )}
+
               <div
-                className={`max-w-[90%] rounded-[12px] p-3.5 space-y-2.5 border ${
-                  isUser
-                    ? "bg-[#1D1D1D] border-[#3A3A3A] text-[#FFFFFF]"
-                    : "bg-[#141414] border-[#2A2A2A] text-[#FFFFFF]"
+                style={{
+                  transform: activeOffset ? `translateX(${activeOffset}px)` : undefined,
+                  transition: activeOffset ? "none" : "transform 180ms ease-out, box-shadow 250ms ease",
+                }}
+                className={`group max-w-[90%] rounded-[12px] p-3.5 space-y-2.5 border ${
+                  isHighlighted
+                    ? "ring-2 ring-[#C4FF00] border-[#C4FF00]"
+                    : isUser
+                      ? "bg-[#1D1D1D] border-[#3A3A3A] text-[#FFFFFF]"
+                      : "bg-[#141414] border-[#2A2A2A] text-[#FFFFFF]"
                 }`}
               >
+                {/* مربع الاقتباس داخل الفقاعة عند الرد على رسالة محددة */}
+                {msg.replyTo && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                    className="w-full text-right rounded-[8px] bg-[#0B0B0B]/80 border-r-2 border-[#C4FF00] px-2.5 py-1.5 space-y-0.5 hover:bg-[#161616]"
+                  >
+                    <p className="text-[10px] font-bold text-[#C4FF00]">
+                      {msg.replyTo.role === "user" ? "أنت" : "المساعد الشخصي"}
+                    </p>
+                    <p className="text-[11px] text-[#9A9A9A] truncate">{msg.replyTo.excerpt}</p>
+                  </button>
+                )}
+
                 {msg.learnedNote && (
                   <p className="text-[11px] font-semibold text-[#00BB7F]">{msg.learnedNote}</p>
                 )}
@@ -466,14 +608,23 @@ export default function AssistantPage() {
                   </Link>
                 )}
 
-                {/* زر التعلّم السلبي التصحيحي ("مش ده قصدي") */}
-                {!isUser &&
-                  msg.id !== "welcome" &&
-                  msg.originalPhrase &&
-                  msg.intent &&
-                  msg.intent !== "ambiguous" &&
-                  msg.intent !== "out_of_domain" && (
-                    <div className="pt-1 border-t border-[#2A2A2A]/70 space-y-2">
+                {/* شريط الرد السريع ("رد" للماوس / لسطح المكتب + "مش ده قصدي") */}
+                <div className="pt-1 border-t border-[#2A2A2A]/70 flex items-center justify-between gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => selectReplyTarget(msg)}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#9A9A9A] hover:text-[#C4FF00]"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                    <span>رد</span>
+                  </button>
+
+                  {!isUser &&
+                    msg.id !== "welcome" &&
+                    msg.originalPhrase &&
+                    msg.intent &&
+                    msg.intent !== "ambiguous" &&
+                    msg.intent !== "out_of_domain" && (
                       <button
                         type="button"
                         onClick={() =>
@@ -483,30 +634,30 @@ export default function AssistantPage() {
                       >
                         مش ده قصدي
                       </button>
+                    )}
+                </div>
 
-                      {isCorrectionOpen && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {(msg.candidates && msg.candidates.length > 1
-                            ? msg.candidates.filter((c) => c.intent !== msg.intent)
-                            : FALLBACK_TEACH_INTENTS.filter((c) => c.intent !== msg.intent)
-                          )
-                            .slice(0, 3)
-                            .map((opt) => (
-                              <button
-                                key={opt.intent}
-                                type="button"
-                                onClick={() =>
-                                  handleTeachIntent(msg, opt.intent, msg.intent)
-                                }
-                                className="min-h-[30px] px-2.5 rounded-[999px] bg-[#1D1D1D] border border-[#3A3A3A] hover:border-[#C4FF00] text-[11px] text-[#FFFFFF]"
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                {!isUser && isCorrectionOpen && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(msg.candidates && msg.candidates.length > 1
+                      ? msg.candidates.filter((c) => c.intent !== msg.intent)
+                      : FALLBACK_TEACH_INTENTS.filter((c) => c.intent !== msg.intent)
+                    )
+                      .slice(0, 3)
+                      .map((opt) => (
+                        <button
+                          key={opt.intent}
+                          type="button"
+                          onClick={() =>
+                            handleTeachIntent(msg, opt.intent, msg.intent)
+                          }
+                          className="min-h-[30px] px-2.5 rounded-[999px] bg-[#1D1D1D] border border-[#3A3A3A] hover:border-[#C4FF00] text-[11px] text-[#FFFFFF]"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -523,6 +674,27 @@ export default function AssistantPage() {
       </div>
 
       <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-[#050505] border-t border-[#2A2A2A] p-3 space-y-2 pb-[calc(12px+env(safe-area-inset-bottom))]">
+        {/* شريط معاينة الرد على الرسالة المختارة (زي واتساب) */}
+        {replyingTo && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-[#141414] border border-[#2A2A2A] border-r-2 border-r-[#C4FF00]">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-[11px] font-bold text-[#C4FF00] flex items-center gap-1">
+                <Reply className="w-3 h-3" />
+                <span>ترد على {replyingTo.role === "user" ? "رسالتك" : "المساعد الشخصي"}</span>
+              </p>
+              <p className="text-[12px] text-[#9A9A9A] truncate">{replyingTo.excerpt}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              aria-label="إلغاء الرد"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#9A9A9A] hover:text-[#FFFFFF]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           {QUICK_PROMPTS.map((q) => (
             <Chip key={q} label={q} onClick={() => sendMessage(q)} />
@@ -537,10 +709,11 @@ export default function AssistantPage() {
           className="flex items-center gap-2"
         >
           <input
+            ref={inputRef}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="اسأل عن حسابك أو قولي أعملك خطة..."
+            placeholder={replyingTo ? "اكتب ردك على الرسالة دي..." : "اسأل عن حسابك أو قولي أعملك خطة..."}
             className="flex-1 h-[48px] px-3 rounded-[12px] bg-[#141414] border border-[#2A2A2A] focus:border-[#C4FF00] text-[14px] text-[#FFFFFF] outline-none"
           />
           <button

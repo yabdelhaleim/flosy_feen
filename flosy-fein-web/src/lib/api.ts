@@ -400,10 +400,14 @@ export const assistantApi = {
     const res = await request("/assistant/history", { method: "DELETE" });
     return res;
   },
-  chat: async (message: string, context?: Record<string, any>) => {
+  chat: async (message: string, context?: Record<string, any>, replyToMessageId?: string | number | null) => {
+    const body: Record<string, any> = { message, context: context || {} };
+    if (replyToMessageId && /^\d+$/.test(String(replyToMessageId))) {
+      body.reply_to_message_id = Number(replyToMessageId);
+    }
     const res = await request("/assistant/chat", {
       method: "POST",
-      body: JSON.stringify({ message, context: context || {} }),
+      body: JSON.stringify(body),
     });
     return res.data;
   },

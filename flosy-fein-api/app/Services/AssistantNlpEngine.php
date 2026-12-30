@@ -138,10 +138,14 @@ class AssistantNlpEngine
             'ايه اللي بيتكرر' => 70, 'مصاريف ثابته' => 65,
         ],
         'idea_critique' => [
-            'اي رايك' => 70, 'ايه رايك' => 70, 'رايك' => 55, 'كويس ولا لا' => 75,
-            'كويس ولا' => 65, 'حلو ولا' => 65, 'مناسب ولا' => 60, 'فورمات' => 65,
-            'بدردش' => 70, 'اقتراح' => 60, 'فكرتي' => 55, 'حل المشاكل' => 50,
-            'البرومبلم سولفنج' => 55, 'اسلوب حيا' => 50, 'اتكلم عنك' => 45, 'برامج نحل' => 55,
+            'اي رايك' => 70, 'ايه رايك' => 70, 'رايك' => 55, 'مقولتليش' => 60,
+            'كويس ولا لا' => 75, 'كويس ولا' => 65, 'حلو ولا' => 65, 'مناسب ولا' => 60,
+            'فورمات' => 65, 'بدردش' => 70, 'اقتراح' => 60, 'فكرتي' => 55,
+            'الي قلته' => 70, 'اللي قلته' => 70, 'بتكلم علي' => 60, 'بتكلم على' => 60,
+            'الفورمات الي' => 75, 'الفورمات اللي' => 75, 'نرجع للفورمات' => 75,
+            'الاقتراح الي' => 70, 'الاقتراح اللي' => 70,
+            'حل المشاكل' => 50, 'البرومبلم سولفنج' => 55, 'اسلوب حيا' => 50,
+            'اتكلم عنك' => 45, 'برامج نحل' => 55,
         ],
     ];
 
@@ -486,9 +490,22 @@ class AssistantNlpEngine
         }
 
         // إشارة مناقشة وتقييم أفكار (Brainstorming & Critique Mode)
-        if (str_contains($normalized, 'رايك') || str_contains($normalized, 'كويس ولا') || str_contains($normalized, 'بدردش') || str_contains($normalized, 'اقتراح') || str_contains($normalized, 'فورمات')) {
+        if (
+            str_contains($normalized, 'رايك')
+            || str_contains($normalized, 'كويس ولا')
+            || str_contains($normalized, 'بدردش')
+            || str_contains($normalized, 'اقتراح')
+            || str_contains($normalized, 'فورمات')
+            || $this->hasBackReference($normalized)
+        ) {
             $scores['idea_critique'] += 65;
-            $signalsByIntent['idea_critique'][] = 'طلب تقييم ومناقشة فكرة أو فورمات';
+            $signalsByIntent['idea_critique'][] = 'طلب تقييم ومناقشة فكرة أو ربط مرجعي بسياق النقاش';
+        }
+
+        // حارس نقاء البحث: منع studio_research من التقاط جمل النفي أو النقاش العام دون أمر بحث صريح
+        $explicitSearchVerb = preg_match('/(?:^|\s)(?:ابحث|دور|دورلي|ترند|ترندات|فيديوهات صاعده)(?:\s|$)/u', $normalized) === 1;
+        if (!$explicitSearchVerb && ($this->isNegativeOrRedirectReply($normalized) || $this->hasBackReference($normalized) || $scores['idea_critique'] >= 55)) {
+            $scores['studio_research'] *= 0.15;
         }
 
         // إشارة استراتيجية: قيود محتوى + شركات براندنج / تصنيف إعلاني
@@ -582,6 +599,90 @@ class AssistantNlpEngine
             return in_array($context['last_intent'], ['spending_analysis', 'studio_research', 'what_if_spend', 'idea_critique'], true);
         }
 
+        if ($this->hasBackReference($normalized) && in_array($context['last_intent'], ['idea_critique', 'strategic_brand_niche'], true)) {
+            return true;
+        }
+
         return false;
+    }
+
+    /**
+     * هل الرد يحمل موافقة حوارية صريحة على عرض المساعد الأخير؟
+     */
+    public function isAffirmativeReply(string $normalized): bool
+    {
+        $words = preg_split('/\s+/u', trim($normalized)) ?: [];
+        if (count($words) > 7) {
+            return false;
+        }
+        if ($this->isNegativeOrRedirectReply($normalized)) {
+            return false;
+        }
+        return preg_match('/^(?:ايوه|اه|نعم|تمام|ماشي|موافق|يلا|اوكي|اوك|اكيد|طبعا|طلعهم|طلع|هات|ابدا|خلينا نطلع|نطلع سوا)/u', trim($normalized)) === 1
+            || str_contains($normalized, 'طلع افكار')
+            || str_contains($normalized, 'طلع ٣ افكار')
+            || str_contains($normalized, 'طلع 3 افكار');
+    }
+
+    /**
+     * هل الرد يحمل نفياً أو تصحيحاً أو إعادة توجيه للحوار؟
+     */
+    public function isNegativeOrRedirectReply(string $normalized): bool
+    {
+        $trimmed = trim($normalized);
+        return preg_match('/^(?:لا|لأ|مفيش|مش|بلاش|سيبك|مش عايز|لا مفيش|لا مش|لأ مش|مش قصدي|غير قصدي)/u', $trimmed) === 1
+            || str_contains($normalized, 'لا مفيش')
+            || str_contains($normalized, 'مش عايز افكار')
+            || str_contains($normalized, 'انا بتكلم علي')
+            || str_contains($normalized, 'انا بتكلم على');
+    }
+
+    /**
+     * هل تحتوي الجملة على ضمير أو إشارة مرجعية لكلام سابق في الشات؟
+     */
+    public function hasBackReference(string $normalized): bool
+    {
+        return preg_match('/(?:الي قلته|اللي قلته|اللي فوق|الي فوق|اللي فات|الي فات|بتكلم علي|بتكلم على|نرجع ل|الفورمات ده|الاقتراح ده|الموضوع ده|الكلام ده)/u', $normalized) === 1;
+    }
+
+    /**
+     * استخراج رقم النقطة المشار إليها في رد المساعد (1-based، أو -1 لآخر نقطة)
+     */
+    public function extractPointIndex(string $normalized): ?int
+    {
+        if (str_contains($normalized, 'اخر نقطه') || str_contains($normalized, 'اخر حته')) {
+            return -1;
+        }
+        $map = [
+            'الاول' => 1, 'الاولي' => 1, 'اول نقطه' => 1, 'رقم 1' => 1, 'نقطه 1' => 1,
+            'التاني' => 2, 'التانيه' => 2, 'تاني نقطه' => 2, 'رقم 2' => 2, 'نقطه 2' => 2,
+            'التالت' => 3, 'التالته' => 3, 'تالت نقطه' => 3, 'رقم 3' => 3, 'نقطه 3' => 3,
+            'الرابع' => 4, 'الرابعه' => 4, 'رابع نقطه' => 4, 'رقم 4' => 4, 'نقطه 4' => 4,
+        ];
+        foreach ($map as $needle => $idx) {
+            if (str_contains($normalized, $needle)) {
+                return $idx;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * حارس نقاء الكلمات المفتاحية للبحث عن محتوى
+     */
+    public function isCleanResearchKeyword(string $keyword, string $normalized): bool
+    {
+        if ($this->isNegativeOrRedirectReply($normalized) || $this->hasBackReference($normalized)) {
+            return false;
+        }
+        $kwNorm = $this->normalizeArabic($keyword);
+        if (preg_match('/^(?:لا|لأ|مش|مفيش|بلاش)\b/u', $kwNorm) === 1) {
+            return false;
+        }
+        if (str_contains($kwNorm, 'نطلع سوا') || str_contains($kwNorm, 'بنفس الاسلوب')) {
+            return false;
+        }
+        $words = preg_split('/\s+/u', trim($kwNorm)) ?: [];
+        return count($words) <= 6;
     }
 }

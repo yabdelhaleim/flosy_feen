@@ -429,4 +429,87 @@ class AssistantFeatureTest extends TestCase
         $this->assertStringContainsString('تقييم', $pushbackDbFallback->json('data.reply'));
         $this->assertStringNotContainsString('مقدرتش أربط', $pushbackDbFallback->json('data.reply'));
     }
+
+    public function test_reply_to_message_dialogue_offer_and_anaphora_resolution(): void
+    {
+        $otherUser = $this->createUser(['salary_amount' => 10000, 'salary_day' => 1]);
+        $otherMsg = \App\Models\AssistantMessage::create([
+            'user_id' => $otherUser->id,
+            'role' => 'user',
+            'message' => 'رسالة سرية لمستخدم آخر',
+        ]);
+
+        $user = $this->createUser(['salary_amount' => 15000, 'salary_day' => 25]);
+        Sanctum::actingAs($user);
+
+        // 1. إرسال الفورمات والحصول على pending_offer + user_message_id + message_id
+        $ideaMessage = 'طب اي رايك في فورمات انا مبرمج وقررت اقدم كونتينت بس مش هشرح تيكنيكال البرمجه اسلوب حيا بيتعاش هنعمل برامج نحل بيها مشاكل يوميه واتكلم عن تطبيق vanta';
+        $first = $this->postJson('/api/assistant/chat', ['message' => $ideaMessage]);
+        $first->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique')
+            ->assertJsonPath('data.context.pending_offer.type', 'brainstorm_episodes');
+
+        $botMsgId = (int) $first->json('data.message_id');
+        $userMsgId = (int) $first->json('data.user_message_id');
+        $ctx1 = $first->json('data.context');
+        $this->assertGreaterThan(0, $botMsgId);
+        $this->assertGreaterThan(0, $userMsgId);
+
+        // 2. رفض العرض المفتوح بجملة فيها نفي وكلمة "افكار": لا يجب أن يدخل studio_research أبداً!
+        $rejectRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'لا مفيش نطلع سوا ٣ افكار',
+            'context' => $ctx1,
+        ]);
+        $rejectRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique');
+        $this->assertStringNotContainsString('5 أخطاء بتدمر مستقبلك', $rejectRes->json('data.reply'));
+        $this->assertStringContainsString('الفورمات', $rejectRes->json('data.reply'));
+        $ctxAfterReject = $rejectRes->json('data.context');
+        $this->assertArrayNotHasKey('pending_offer', $ctxAfterReject ?? []);
+
+        // 3. الإشارة المرجعية للخلف: "انا بتكلم علي الفورمات الي قلته" (لا يرجع سؤال "احكيلي الفكرة" ولا بحث)
+        $anaphoraRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'انا بتكلم علي الفورمات الي قلته',
+            'context' => $ctxAfterReject,
+        ]);
+        $anaphoraRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique');
+        $this->assertStringContainsString('تقييم', $anaphoraRes->json('data.reply'));
+        $this->assertStringNotContainsString('احكيلي الفكرة أو الفورمات', $anaphoraRes->json('data.reply'));
+
+        // 4. الموافقة على عرض 3 حلقات (pending_offer مفعّل بعد خطوة 3) -> يولّد 3 أفكار حلقات مخصصة للفورمات
+        $ctxAfterAnaphora = $anaphoraRes->json('data.context');
+        $acceptRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'أيوه يلا طلعهم',
+            'context' => $ctxAfterAnaphora,
+        ]);
+        $acceptRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique');
+        $this->assertStringContainsString('٣ أفكار حلقات', $acceptRes->json('data.reply'));
+        $this->assertStringContainsString('VANTA', $acceptRes->json('data.reply'));
+
+        // 5. الرد (Reply) على رسالة المساعد وشرح النقطة التانية
+        $replyPoint = $this->postJson('/api/assistant/chat', [
+            'message' => 'وضح النقطة التانية أكتر',
+            'reply_to_message_id' => $botMsgId,
+            'context' => $ctx1,
+        ]);
+        $replyPoint->assertStatus(200)
+            ->assertJsonPath('data.intent', 'idea_critique');
+        $this->assertStringContainsString('النقطة اللي شاورت عليها', $replyPoint->json('data.reply'));
+        $this->assertStringContainsString('إلغاء التعقيد التقني', $replyPoint->json('data.reply'));
+
+        // التحقق من حفظ replyTo في السجل + حماية IDOR من ربط رسالة مستخدم آخر
+        $idorAttempt = $this->postJson('/api/assistant/chat', [
+            'message' => 'عليا كام النهاردة؟',
+            'reply_to_message_id' => $otherMsg->id,
+        ]);
+        $idorAttempt->assertStatus(200)
+            ->assertJsonPath('data.intent', 'account_due');
+
+        $history = $this->getJson('/api/assistant/history')->assertStatus(200)->json('data');
+        $repliedUserEntries = array_values(array_filter($history, fn ($m) => !empty($m['replyTo'])));
+        $this->assertCount(1, $repliedUserEntries);
+        $this->assertSame((string) $botMsgId, $repliedUserEntries[0]['replyTo']['id']);
+    }
 }

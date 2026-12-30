@@ -64,6 +64,8 @@ class AssistantService
                     'candidates' => $meta['candidates'] ?? null,
                     'originalPhrase' => $meta['original_phrase'] ?? null,
                     'link' => $meta['link'] ?? null,
+                    'replyTo' => $meta['reply_to'] ?? null,
+                    'context' => $meta['context'] ?? null,
                 ];
             });
 
@@ -73,21 +75,63 @@ class AssistantService
     /**
      * معالجة رسالة المستخدم عبر محرك الفهم والتعلم + حفظ السجل
      */
-    public function chat(User $user, string $message, array $context = [], ?string $forcedIntent = null): array
+    public function chat(User $user, string $message, array $context = [], ?string $forcedIntent = null, ?int $replyToMessageId = null): array
     {
         $raw = trim($message);
         $summary = $this->dashboardService->getUnifiedSummary($user);
 
+        // استرجاع آخر حالة محادثة من قاعدة البيانات لو الواجهة بعتت context فاضي (مثلاً بعد رفرش)
+        if (empty($context) && !$forcedIntent) {
+            $lastBot = AssistantMessage::where('user_id', $user->id)
+                ->where('role', 'assistant')
+                ->orderByDesc('id')
+                ->first();
+            if ($lastBot && !empty($lastBot->meta['context']) && is_array($lastBot->meta['context'])) {
+                $context = $lastBot->meta['context'];
+            }
+        }
+
+        // جلب الرسالة المشار إليها بالـ Reply إن وُجدت (مقيّدة بمالك الحساب للأمان)
+        $replyTarget = null;
+        $replyToSnapshot = null;
+        if ($replyToMessageId) {
+            $targetMsg = AssistantMessage::where('user_id', $user->id)
+                ->where('id', $replyToMessageId)
+                ->first();
+            if ($targetMsg) {
+                $cleanExcerpt = preg_replace('/\s+/u', ' ', trim((string) $targetMsg->message)) ?: '';
+                if (mb_strlen($cleanExcerpt, 'UTF-8') > 110) {
+                    $cleanExcerpt = mb_substr($cleanExcerpt, 0, 107, 'UTF-8') . '...';
+                }
+                $replyToSnapshot = [
+                    'id' => (string) $targetMsg->id,
+                    'role' => $targetMsg->role,
+                    'excerpt' => $cleanExcerpt,
+                ];
+                $replyTarget = [
+                    'id' => (string) $targetMsg->id,
+                    'role' => $targetMsg->role,
+                    'intent' => $targetMsg->intent,
+                    'text' => (string) $targetMsg->message,
+                    'meta' => $targetMsg->meta ?? [],
+                    'excerpt' => $cleanExcerpt,
+                ];
+            }
+        }
+
+        $userMessageId = null;
         if (!$forcedIntent) {
-            AssistantMessage::create([
+            $savedUserMsg = AssistantMessage::create([
                 'user_id' => $user->id,
                 'role' => 'user',
                 'message' => $raw,
+                'meta' => $replyToSnapshot ? ['reply_to' => $replyToSnapshot] : null,
             ]);
+            $userMessageId = (string) $savedUserMsg->id;
         }
 
         // دعم الجمل المركبة (Multi-Intent Splitter) مثل: "سجل 80 جنيه اوبر وقولي فاضلي كام"
-        if (!$forcedIntent) {
+        if (!$forcedIntent && $replyTarget === null) {
             $clauses = $this->nlp->splitCompoundQuery($raw);
             if (count($clauses) > 1) {
                 $parts = [];
@@ -97,7 +141,7 @@ class AssistantService
                 $lastCtx = $context;
 
                 foreach ($clauses as $clause) {
-                    $subRes = $this->processSingleClause($user, $clause, $lastCtx, null, $summary);
+                    $subRes = $this->processSingleClause($user, $clause, $lastCtx, null, $summary, null);
                     if (!empty($subRes['reply'])) {
                         $parts[] = $subRes['reply'];
                     }
@@ -126,24 +170,46 @@ class AssistantService
                     'context' => $lastCtx,
                 ];
                 $this->persistBotReply($user, $raw, $combined);
+                if ($userMessageId) {
+                    $combined['user_message_id'] = $userMessageId;
+                }
                 return $combined;
             }
         }
 
-        $response = $this->processSingleClause($user, $raw, $context, $forcedIntent, $summary);
+        $response = $this->processSingleClause($user, $raw, $context, $forcedIntent, $summary, $replyTarget);
         $this->persistBotReply($user, $raw, $response);
+        if ($userMessageId) {
+            $response['user_message_id'] = $userMessageId;
+        }
         return $response;
     }
 
-    private function processSingleClause(User $user, string $raw, array $context, ?string $forcedIntent, array $summary): array
+    private function processSingleClause(User $user, string $raw, array $context, ?string $forcedIntent, array $summary, ?array $replyTarget = null): array
     {
         $normalized = $this->nlp->normalizeWordNumbers($this->nlp->normalizeArabic($raw));
+
+        // 0. حلقة الرد الصريح على رسالة محددة (Swipe/Quote Reply Target Resolution)
+        if (!$forcedIntent && $replyTarget !== null) {
+            $replyHandled = $this->tryHandleExplicitReplyTarget($user, $raw, $normalized, $replyTarget, $context);
+            if ($replyHandled !== null) {
+                return $replyHandled;
+            }
+        }
 
         // 1. التحقق من تعديل مسودة خطة قائمة في الجلسة
         if (!$forcedIntent && !empty($context['pending_action']) && ($context['pending_action']['type'] ?? '') === 'create_goal') {
             $adjusted = $this->tryAdjustPendingPlan($user, $raw, $normalized, $context['pending_action'], $summary);
             if ($adjusted !== null) {
                 return $adjusted;
+            }
+        }
+
+        // 1b. ألجواريزم تتبع حالة الحوار والعروض المفتوحة (Dialogue State & Pending Offer Resolver)
+        if (!$forcedIntent && !empty($context['pending_offer'])) {
+            $offerResolved = $this->tryResolvePendingOffer($user, $raw, $normalized, $context['pending_offer'], $context);
+            if ($offerResolved !== null) {
+                return $offerResolved;
             }
         }
 
@@ -170,7 +236,7 @@ class AssistantService
             'greeting'              => $this->handleGreeting($user, $summary),
             'identity'              => $this->handleIdentity($user),
             'thanks'                => $this->handleThanks($user),
-            'idea_critique'         => $this->handleIdeaCritique($user, $raw, $normalized, $context),
+            'idea_critique'         => $this->handleIdeaCritique($user, $raw, $normalized, $context, $replyTarget),
             'strategic_brand_niche' => $this->handleStrategicBrandNiche($user, $raw, $normalized, $summary),
             'mutation_ref'          => $this->handleMutationRef($user, $normalized),
             'burn_rate'             => $this->handleBurnRate($summary),
@@ -292,7 +358,7 @@ class AssistantService
         };
     }
 
-    private function persistBotReply(User $user, string $originalPhrase, array $response): void
+    private function persistBotReply(User $user, string $originalPhrase, array &$response): void
     {
         $saved = AssistantMessage::create([
             'user_id' => $user->id,
@@ -308,6 +374,7 @@ class AssistantService
                 'candidates' => $response['candidates'] ?? null,
                 'original_phrase' => $originalPhrase,
                 'link' => $response['link'] ?? null,
+                'context' => $response['context'] ?? null,
             ],
         ]);
         $response['message_id'] = (string) $saved->id;
@@ -981,6 +1048,28 @@ class AssistantService
     {
         $keyword = trim(preg_replace('/^(ابحث|دور|دورلي|هات|اقترح)\s+(عن|على|لي)?\s*(ترندات|ترند|افكار|فيديوهات)?\s*(عن)?/u', '', $raw));
         $keyword = trim(str_replace(['شورتس', 'ريلز', 'في مصر', 'في السعودية'], '', $keyword));
+
+        // حارس نقاء المواضيع: عدم قبول جمل النفي أو الإشارات الحوارية أو الجمل الطويلة ككلمة بحث
+        if ($keyword !== '' && !$this->nlp->isCleanResearchKeyword($keyword, $normalized)) {
+            $rememberedIdea = $this->findRememberedIdea($user, $normalized, $context);
+            if ($rememberedIdea || ($context['last_intent'] ?? '') === 'idea_critique') {
+                return $this->handleIdeaCritique($user, $raw, $normalized, $context);
+            }
+
+            return [
+                'reply' => 'فهمت إنك مش بتطلب بحث يوتيوب عام دلوقتي — قولي إيه الفكرة أو الموضوع اللي عايزنا نتكلم فيه أو عدّلي عليه ونكمل سوا.',
+                'thinking_steps' => [
+                    'تفعيل حارس نقاء المواضيع: رفض تحويل جملة حوارية أو منفيّة إلى عنوان بحث.',
+                    'إبقاء النقاش مفتوحاً بدون افتراض بحث يوتيوب.',
+                ],
+                'intent' => 'idea_critique',
+                'context' => array_filter([
+                    'last_intent' => 'idea_critique',
+                    'last_idea_text' => $rememberedIdea,
+                ]),
+            ];
+        }
+
         if ($keyword === '' && !empty($context['last_topic'])) {
             $keyword = $context['last_topic'];
         }
@@ -1246,36 +1335,211 @@ class AssistantService
     }
 
     /**
+     * ألجواريزم تحديد هدف الرد عند استخدام الـ Swipe-to-Reply على رسالة بعينها
+     */
+    private function tryHandleExplicitReplyTarget(User $user, string $raw, string $normalized, array $replyTarget, array $context): ?array
+    {
+        $targetText = $replyTarget['text'] ?? '';
+        $targetRole = $replyTarget['role'] ?? 'assistant';
+        $targetIntent = $replyTarget['intent'] ?? null;
+
+        // 1. لو بيرد على رسالة مساعد تحتوي نقاط أو تقييم وطلب شرح/تفصيل/مثال لنقطة محددة
+        $asksExplanation = preg_match('/(?:اشرح|وضح|تفصيل|مش فاهم|يعني ايه|يعني إيه|ازاي|إزاي|مثال|ليه|مش مقتنع|نقطه|الحته دي|الجزء ده)/u', $normalized) === 1;
+        $pointIdx = $this->nlp->extractPointIndex($normalized);
+
+        if ($targetRole === 'assistant' && ($asksExplanation || $pointIdx !== null)) {
+            $lines = preg_split('/\R+/u', trim($targetText)) ?: [];
+            $bullets = array_values(array_filter($lines, function ($line) {
+                $t = trim($line);
+                return $t !== '' && (
+                    str_starts_with($t, '•')
+                    || preg_match('/^[1-9١-٩][\)\.\-]/u', $t) === 1
+                    || str_contains($t, 'نقطة واحدة')
+                );
+            }));
+
+            $picked = null;
+            if (!empty($bullets)) {
+                if ($pointIdx === -1) {
+                    $picked = end($bullets);
+                } elseif ($pointIdx !== null && isset($bullets[$pointIdx - 1])) {
+                    $picked = $bullets[$pointIdx - 1];
+                } else {
+                    $picked = $bullets[0];
+                }
+            } else {
+                $picked = $replyTarget['excerpt'] ?? mb_substr($targetText, 0, 140, 'UTF-8');
+            }
+
+            $cleanPicked = trim(str_replace('**', '', (string) $picked));
+            $remembered = $context['last_idea_text'] ?? $this->findRememberedIdea($user, $normalized, $context);
+
+            $reply = "بخصوص النقطة اللي شاورت عليها:\n> «{$cleanPicked}»\n\n"
+                . "الفكرة العملية هنا إن المشاهد العادي مش بيتعلق بشرح الأداة نفسها قد ما بيتعلق بـ **تحوّل الموقف قدامه**: تبدأ بأول 5 ثواني تحكي الموقف اللي عطّلك، وبعدها تورّيه الخطوة اللي حلت المشكلة فعلياً في يومك — ساعتها الإعلان أو الفكرة يبانوا كأنهم نصيحة من صديق مش كلام تقني أو بيع مباشر.\n\n"
+                . 'لو حابب نطبّق النقطة دي على موقف أو برنامج معين في بالك، قولي المثال ونظبطه سوا.';
+
+            return [
+                'reply' => $reply,
+                'thinking_steps' => [
+                    "ربط الرد بالرسالة المقتبسة (#{$replyTarget['id']}) واستخراج النقطة المطلوبة.",
+                    'تقديم شرح تطبيقي مخصص لنفس الجزء بدون الخروج عن مسار الحوار.',
+                ],
+                'intent' => 'idea_critique',
+                'context' => array_filter([
+                    'last_intent' => 'idea_critique',
+                    'last_idea_text' => $remembered,
+                ]),
+            ];
+        }
+
+        // 2. لو عمل Reply على رسالة الفورمات/الفكرة نفسها (أو على تقييمها)
+        $isIdeaThread = $targetRole === 'user' || in_array($targetIntent, ['idea_critique', 'strategic_brand_niche'], true);
+        if ($isIdeaThread) {
+            $sourceIdea = $targetRole === 'user' ? $targetText : ($context['last_idea_text'] ?? $this->findRememberedIdea($user, $normalized, $context));
+            if ($sourceIdea) {
+                if ($this->nlp->isAffirmativeReply($normalized) || str_contains($normalized, '3 افكار') || str_contains($normalized, '٣ افكار') || str_contains($normalized, 'حلقات')) {
+                    return $this->handleIdeaEpisodes($user, $sourceIdea, $context);
+                }
+
+                $context['last_idea_text'] = $sourceIdea;
+                return $this->handleIdeaCritique($user, $raw, $normalized, $context, $replyTarget);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * ألجواريزم تتبّع حالة الحوار والعروض المفتوحة (Dialogue State & Pending Offer Resolver)
+     */
+    private function tryResolvePendingOffer(User $user, string $raw, string $normalized, array $pendingOffer, array $context): ?array
+    {
+        $offerType = $pendingOffer['type'] ?? '';
+        if ($offerType !== 'brainstorm_episodes') {
+            return null;
+        }
+
+        $ideaText = (string) ($pendingOffer['idea_text'] ?? ($context['last_idea_text'] ?? ''));
+
+        // أ) موافقة على العرض: نولّد 3 أفكار حلقات متفصلة على نفس الفورمات
+        if ($this->nlp->isAffirmativeReply($normalized)) {
+            return $this->handleIdeaEpisodes($user, $ideaText, $context);
+        }
+
+        // ب) رفض العرض أو تصحيح الاتجاه: نقفل العرض ونكمل النقاش في الفورمات نفسه بدون تشغيل البحث العام
+        if ($this->nlp->isNegativeOrRedirectReply($normalized)) {
+            $recovered = $ideaText !== '' ? $ideaText : ($this->findRememberedIdea($user, $normalized, $context) ?? '');
+            $ideaPreview = $recovered !== ''
+                ? mb_substr(preg_replace('/\s+/u', ' ', trim($recovered)) ?: '', 0, 85, 'UTF-8') . '...'
+                : 'الفورمات اللي طرحته';
+
+            return [
+                'reply' => "تمام يا بطل، نلغي اقتراح أفكار الحلقات دلوقتي ونخلّي كلامنا مركز على الفورمات نفسه («{$ideaPreview}»).\n\n"
+                    . "قولي تحب نركّز على أي حتة فيه دلوقتي: قوة الفكرة نفسها، ولا طريقة دمج البراندنج والشركات فيها، ولا تعديل معين في بالك؟",
+                'thinking_steps' => [
+                    'التقاط رد النفي/التوجيه على العرض المفتوح (توليد 3 حلقات).',
+                    'إغلاق العرض مؤقتاً والعودة المباشرة إلى سياق الفورمات الأصلي بدون بحث عشوائي.',
+                ],
+                'intent' => 'idea_critique',
+                'context' => array_filter([
+                    'last_intent' => 'idea_critique',
+                    'last_idea_text' => $recovered !== '' ? $recovered : null,
+                ]),
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * ألجواريزم الذاكرة المرجعية العميقة لاسترجاع أصل الفكرة حتى 25 رسالة سابقة
+     */
+    private function findRememberedIdea(User $user, string $normalized, array $context, ?array $replyTarget = null): ?string
+    {
+        if ($replyTarget && ($replyTarget['role'] ?? '') === 'user' && mb_strlen($replyTarget['text'] ?? '', 'UTF-8') > 30) {
+            return $replyTarget['text'];
+        }
+        if (!empty($context['last_idea_text'])) {
+            return (string) $context['last_idea_text'];
+        }
+
+        $prevUserMsgs = AssistantMessage::where('user_id', $user->id)
+            ->where('role', 'user')
+            ->orderByDesc('id')
+            ->take(25)
+            ->get();
+
+        foreach ($prevUserMsgs as $pm) {
+            $pmNorm = $this->nlp->normalizeArabic((string) $pm->message);
+            if (
+                $pmNorm !== $normalized
+                && mb_strlen($pmNorm, 'UTF-8') > 35
+                && !$this->nlp->isNegativeOrRedirectReply($pmNorm)
+                && !$this->nlp->hasBackReference($pmNorm)
+                && !str_contains($pmNorm, 'بدردش')
+            ) {
+                return (string) $pm->message;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * ألجواريزم توليد 3 أفكار حلقات متفصلة على مقاس فورمات المستخدم
+     */
+    private function handleIdeaEpisodes(User $user, string $ideaText, array $context): array
+    {
+        $norm = $this->nlp->normalizeArabic($ideaText);
+        $mentionsVanta = str_contains($norm, 'vanta') || str_contains($norm, 'فانتا');
+        $appHero = $mentionsVanta ? 'تطبيق VANTA' : 'الأداة أو البرنامج اللي بتستخدمه';
+
+        $episodes = [
+            "1) **الحلقة الأولى (حل مشكلة تشتت اليوم والمصاريف):**\n   • البداية: «إزاي يومك بيضيع بين المهام والفلوس وانت شغال مبرمج ومش حاسس؟»\n   • الحل العملي: فتح {$appHero} قدام الكاميرا، تقسيم اليوم بواقعية في دقيقة واحدة بدون كلام تقني.",
+            "2) **الحلقة التانية (حل مشكلة نسيان الأهداف تحت ضغط الشغل):**\n   • البداية: «ليه 90% من خطط المذاكرة أو المشاريع بتقف في اليوم الرابع؟»\n   • الحل العملي: تجربة قاعدة أصغر خطوة + تتبع الإنجاز يوم بيوم بطريقة تحكي قصتك الشخصية.",
+            "3) **الحلقة التالتة (فكرة برمجة مبسطة لحل أزمة حقيقية):**\n   • البداية: «مشكلة قابلتني النهاردة في شغلي وقررت أعملها برنامج يحلها في 10 دقايق»\n   • الحل العملي: تحكي المشكلة والنتيجة النهائية للمشاهد العادي من غير ما تغرقه في سطور الكود.",
+        ];
+
+        return [
+            'reply' => "ممتاز، دي **٣ أفكار حلقات جاهزة متفصلة على نفس الفورمات بتاعك** (مشكلة حقيقية ➔ الحل العملي بدون تعقيد تقني):\n\n"
+                . implode("\n\n", $episodes)
+                . "\n\nتحب نكتب سكريبت كامل لأي واحدة فيهم (قولي رقمها)، ولا نعدل الفورمات نفسه؟",
+            'thinking_steps' => [
+                'توليد أفكار حلقات مخصصة بناءً على قالب الفورمات (مشكلة ➔ حل ➔ منتج).',
+                'الحفاظ على سياق الفورمات الأصلي داخل الذاكرة للمتابعة.',
+            ],
+            'intent' => 'idea_critique',
+            'context' => array_filter([
+                'last_intent' => 'idea_critique',
+                'last_idea_text' => $ideaText !== '' ? $ideaText : ($context['last_idea_text'] ?? null),
+            ]),
+        ];
+    }
+
+    /**
      * خوارزمية مناقشة وتقييم الأفكار والفورمات (Idea & Format Evaluation Engine)
      */
-    private function handleIdeaCritique(User $user, string $raw, string $normalized, array $context): array
+    private function handleIdeaCritique(User $user, string $raw, string $normalized, array $context, ?array $replyTarget = null): array
     {
-        $isMetaPushback = str_contains($normalized, 'بدردش') || str_contains($normalized, 'ده اقتراح') || (mb_strlen($normalized, 'UTF-8') < 65 && (str_contains($normalized, 'كويس ولا') || str_contains($normalized, 'رايك')));
+        $isMetaPushback = str_contains($normalized, 'بدردش')
+            || str_contains($normalized, 'ده اقتراح')
+            || $this->nlp->hasBackReference($normalized)
+            || (mb_strlen($normalized, 'UTF-8') < 65 && (str_contains($normalized, 'كويس ولا') || str_contains($normalized, 'رايك') || str_contains($normalized, 'مقولتليش')));
 
         $targetText = $raw;
         $targetNorm = $normalized;
 
         if ($isMetaPushback) {
-            $remembered = $context['last_idea_text'] ?? null;
-            if (!$remembered) {
-                // البحث في آخر رسالة للمستخدم تحتوي على فكرة حقيقية في السجل المحفوظ
-                $prevUserMsgs = AssistantMessage::where('user_id', $user->id)
-                    ->where('role', 'user')
-                    ->orderByDesc('id')
-                    ->take(6)
-                    ->get();
-                foreach ($prevUserMsgs as $pm) {
-                    $pmNorm = $this->nlp->normalizeArabic($pm->message);
-                    if ($pmNorm !== $normalized && mb_strlen($pmNorm, 'UTF-8') > 35 && !str_contains($pmNorm, 'بدردش')) {
-                        $remembered = $pm->message;
-                        break;
-                    }
-                }
-            }
+            $remembered = $this->findRememberedIdea($user, $normalized, $context, $replyTarget);
             if ($remembered) {
                 $targetText = $remembered;
                 $targetNorm = $this->nlp->normalizeArabic($remembered);
             }
+        }
+
+        // لو طلب صريح لأمثلة حلقات للفورمات بدون نفي
+        if (!$this->nlp->isNegativeOrRedirectReply($normalized) && (str_contains($normalized, '3 افكار') || str_contains($normalized, '٣ افكار') || str_contains($normalized, 'امثله حلقات'))) {
+            return $this->handleIdeaEpisodes($user, $targetText, $context);
         }
 
         $hasLifestyle = str_contains($targetNorm, 'حيا') || str_contains($targetNorm, 'يوم') || str_contains($targetNorm, 'بيتعاش') || str_contains($targetNorm, 'بتقابلني');
@@ -1286,7 +1550,7 @@ class AssistantService
         $steps = [
             'تحديد وضع المحادثة: دردشة وتقييم فكرة (بدون فرض خطة أو تعديل جدول).',
             'تحليل عناصر الفكرة: الزاوية + أسلوب الطرح + قابلية الرعاية الإعلانية.',
-            'استخلاص التقييم الصريح ونقطة التحسين العملية.',
+            'استخلاص التقييم الصريح ونقطة التحسين العملية مع فتح عرض الحلقات.',
         ];
 
         if (!$hasLifestyle && !$hasProblemSolving && !$hasNonTech && !$mentionsProduct && mb_strlen($targetNorm, 'UTF-8') < 40) {
@@ -1329,6 +1593,10 @@ class AssistantService
             'context' => [
                 'last_intent' => 'idea_critique',
                 'last_idea_text' => $targetText,
+                'pending_offer' => [
+                    'type' => 'brainstorm_episodes',
+                    'idea_text' => $targetText,
+                ],
             ],
         ];
     }

@@ -36,8 +36,9 @@ class AssistantController extends Controller
     public function chat(Request $request)
     {
         $validated = $request->validate([
-            'message' => 'required|string|max:1000',
-            'context' => 'nullable|array',
+            'message'             => 'required|string|max:1000',
+            'context'             => 'nullable|array',
+            'reply_to_message_id' => 'nullable|integer',
         ], [
             'message.required' => 'اكتب سؤالك أو طلبك أولاً',
             'message.max'      => 'الرسالة طويلة جداً',
@@ -46,7 +47,9 @@ class AssistantController extends Controller
         $response = $this->assistantService->chat(
             $request->user(),
             $validated['message'],
-            $validated['context'] ?? []
+            $validated['context'] ?? [],
+            null,
+            isset($validated['reply_to_message_id']) ? (int) $validated['reply_to_message_id'] : null
         );
 
         return response()->json([
