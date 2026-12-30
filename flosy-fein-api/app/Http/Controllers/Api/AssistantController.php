@@ -68,7 +68,7 @@ class AssistantController extends Controller
     public function execute(Request $request)
     {
         $validated = $request->validate([
-            'type'       => 'required|string|in:create_goal,create_expense,rebalance_goal,split_task,complete_task,schedule_spaced_repetition',
+            'type'       => 'required|string|in:create_goal,create_expense,update_expense,delete_expense,rebalance_goal,split_task,complete_task,schedule_spaced_repetition',
             'payload'    => 'required|array',
             'message_id' => 'nullable|integer',
         ]);

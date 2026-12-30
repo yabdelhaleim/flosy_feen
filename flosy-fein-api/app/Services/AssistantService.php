@@ -9,6 +9,7 @@ use App\Models\Expense;
 use App\Models\Goal;
 use App\Models\GoalReward;
 use App\Models\GoalTask;
+use App\Models\GrowthCampaign;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -75,7 +76,6 @@ class AssistantService
     public function chat(User $user, string $message, array $context = [], ?string $forcedIntent = null): array
     {
         $raw = trim($message);
-        $normalized = $this->nlp->normalizeArabic($raw);
         $summary = $this->dashboardService->getUnifiedSummary($user);
 
         if (!$forcedIntent) {
@@ -86,11 +86,63 @@ class AssistantService
             ]);
         }
 
+        // دعم الجمل المركبة (Multi-Intent Splitter) مثل: "سجل 80 جنيه اوبر وقولي فاضلي كام"
+        if (!$forcedIntent) {
+            $clauses = $this->nlp->splitCompoundQuery($raw);
+            if (count($clauses) > 1) {
+                $parts = [];
+                $steps = ['تفكيك الرسالة المركبة إلى ' . count($clauses) . ' طلبات مستقلة ومعالجتها بالترتيب.'];
+                $firstAction = null;
+                $firstLink = null;
+                $lastCtx = $context;
+
+                foreach ($clauses as $clause) {
+                    $subRes = $this->processSingleClause($user, $clause, $lastCtx, null, $summary);
+                    if (!empty($subRes['reply'])) {
+                        $parts[] = $subRes['reply'];
+                    }
+                    if (!empty($subRes['thinking_steps'])) {
+                        $steps = array_merge($steps, array_slice($subRes['thinking_steps'], 0, 2));
+                    }
+                    if ($firstAction === null && !empty($subRes['permission_action'])) {
+                        $firstAction = $subRes['permission_action'];
+                    }
+                    if ($firstLink === null && !empty($subRes['link'])) {
+                        $firstLink = $subRes['link'];
+                    }
+                    if (!empty($subRes['context'])) {
+                        $lastCtx = $subRes['context'];
+                    }
+                }
+
+                $combined = [
+                    'reply' => implode("\n\n", $parts),
+                    'thinking_steps' => $steps,
+                    'intent' => 'multi_intent',
+                    'permission_action' => $firstAction,
+                    'link' => $firstLink,
+                    'confidence' => 90,
+                    'original_phrase' => $raw,
+                    'context' => $lastCtx,
+                ];
+                $this->persistBotReply($user, $raw, $combined);
+                return $combined;
+            }
+        }
+
+        $response = $this->processSingleClause($user, $raw, $context, $forcedIntent, $summary);
+        $this->persistBotReply($user, $raw, $response);
+        return $response;
+    }
+
+    private function processSingleClause(User $user, string $raw, array $context, ?string $forcedIntent, array $summary): array
+    {
+        $normalized = $this->nlp->normalizeWordNumbers($this->nlp->normalizeArabic($raw));
+
         // 1. التحقق من تعديل مسودة خطة قائمة في الجلسة
         if (!$forcedIntent && !empty($context['pending_action']) && ($context['pending_action']['type'] ?? '') === 'create_goal') {
             $adjusted = $this->tryAdjustPendingPlan($user, $raw, $normalized, $context['pending_action'], $summary);
             if ($adjusted !== null) {
-                $this->persistBotReply($user, $raw, $adjusted);
                 return $adjusted;
             }
         }
@@ -115,26 +167,30 @@ class AssistantService
         $intent = $nlpResult['intent'];
 
         $response = match ($intent) {
-            'greeting'          => $this->handleGreeting($user, $summary),
-            'identity'          => $this->handleIdentity($user),
-            'thanks'            => $this->handleThanks($user),
-            'root_cause_budget' => $this->handleRootCauseBudget($user, $summary),
-            'what_if_spend'     => $this->handleWhatIfSpend($user, $raw, $normalized, $summary),
-            'expense_draft'     => $this->handleExpenseDraft($user, $raw, $normalized),
-            'account_due'       => $this->handleAccountDue($summary),
-            'daily_budget'      => $this->handleDailyBudget($summary),
-            'spending_analysis' => $this->handleSpendingAnalysis($user, $normalized, $summary, $context),
-            'plan_create_draft' => $this->handlePlanCreateDraft($user, $raw, $normalized, $summary),
-            'low_energy'        => $this->handleLowEnergy($user),
-            'rebalance_draft'   => $this->handleRebalanceDraft($user, $summary),
-            'split_task_draft'  => $this->handleSplitTaskDraft($user),
-            'plan_status'       => $this->handlePlanStatus($user, $summary),
-            'rewards_status'    => $this->handleRewardsStatus($user),
-            'studio_research'   => $this->handleStudioResearch($user, $raw, $normalized, $context),
-            'study_summarize'   => $this->handleStudySummarize($user, $raw),
-            'app_guide'         => $this->handleAppGuide($normalized),
-            'ambiguous'         => $this->handleAmbiguousOrUnknown($raw, $nlpResult, true),
-            default             => $this->handleAmbiguousOrUnknown($raw, $nlpResult, false),
+            'greeting'              => $this->handleGreeting($user, $summary),
+            'identity'              => $this->handleIdentity($user),
+            'thanks'                => $this->handleThanks($user),
+            'strategic_brand_niche' => $this->handleStrategicBrandNiche($user, $raw, $normalized, $summary),
+            'mutation_ref'          => $this->handleMutationRef($user, $normalized),
+            'burn_rate'             => $this->handleBurnRate($summary),
+            'recurring_check'       => $this->handleRecurringCheck($user),
+            'root_cause_budget'     => $this->handleRootCauseBudget($user, $summary),
+            'what_if_spend'         => $this->handleWhatIfSpend($user, $raw, $normalized, $summary),
+            'expense_draft'         => $this->handleExpenseDraft($user, $raw, $normalized),
+            'account_due'           => $this->handleAccountDue($summary),
+            'daily_budget'          => $this->handleDailyBudget($summary),
+            'spending_analysis'     => $this->handleSpendingAnalysis($user, $normalized, $summary, $context),
+            'plan_create_draft'     => $this->handlePlanCreateDraft($user, $raw, $normalized, $summary),
+            'low_energy'            => $this->handleLowEnergy($user),
+            'rebalance_draft'       => $this->handleRebalanceDraft($user, $summary),
+            'split_task_draft'      => $this->handleSplitTaskDraft($user),
+            'plan_status'           => $this->handlePlanStatus($user, $summary),
+            'rewards_status'        => $this->handleRewardsStatus($user),
+            'studio_research'       => $this->handleStudioResearch($user, $raw, $normalized, $context),
+            'study_summarize'       => $this->handleStudySummarize($user, $raw),
+            'app_guide'             => $this->handleAppGuide($normalized),
+            'ambiguous'             => $this->handleAmbiguousOrUnknown($raw, $nlpResult, true),
+            default                 => $this->handleAmbiguousOrUnknown($raw, $nlpResult, false),
         };
 
         $response['confidence'] = $nlpResult['confidence'];
@@ -146,7 +202,6 @@ class AssistantService
             array_unshift($response['thinking_steps'], $signalLine);
         }
 
-        $this->persistBotReply($user, $raw, $response);
         return $response;
     }
 
@@ -226,6 +281,8 @@ class AssistantService
         return match ($type) {
             'create_goal' => $this->executeCreateGoal($user, $payload),
             'create_expense' => $this->executeCreateExpense($user, $payload),
+            'update_expense' => $this->executeUpdateExpense($user, $payload),
+            'delete_expense' => $this->executeDeleteExpense($user, $payload),
             'rebalance_goal' => $this->executeRebalanceGoal($user, $payload),
             'split_task' => $this->executeSplitTask($user, $payload),
             'complete_task' => $this->executeCompleteTask($user, $payload),
@@ -491,21 +548,23 @@ class AssistantService
 
     private function handleSpendingAnalysis(User $user, string $normalized, array $summary, array $context): array
     {
-        $start = $summary['fiscal_period']['start'] ?? Carbon::now()->startOfMonth()->toDateString();
-        $today = Carbon::today()->toDateString();
+        $dateRange = $this->nlp->extractDateRange($normalized);
+        $start = $dateRange['start'] ?? ($summary['fiscal_period']['start'] ?? Carbon::now()->startOfMonth()->toDateString());
+        $end = $dateRange['end'] ?? Carbon::today()->toDateString();
+        $periodLabel = $dateRange['label'] ?? 'الفترة الحالية';
 
         $detectedCat = $this->detectCategoryFromText($normalized);
-        $query = $user->expenses()->whereDate('date', '>=', $start)->whereDate('date', '<=', $today);
+        $query = $user->expenses()->whereDate('date', '>=', $start)->whereDate('date', '<=', $end);
 
         if ($detectedCat) {
             $catTotal = round((float) (clone $query)->where('category', $detectedCat)->sum('amount'), 2);
             $catLabel = self::CATEGORY_LABELS[$detectedCat];
-            $reply = "صرفت في بند «{$catLabel}» في الفترة الحالية " . number_format($catTotal, 2) . ' ج.م.';
+            $reply = "صرفت في بند «{$catLabel}» خلال {$periodLabel} " . number_format($catTotal, 2) . ' ج.م.';
 
             return [
                 'reply' => $reply,
                 'thinking_steps' => [
-                    "تحديد تصنيف الاستعلام («{$catLabel}») وتجميع مصروفاته منذ {$start}.",
+                    "تحديد تصنيف («{$catLabel}») والنطاق الزمني ({$start} إلى {$end}).",
                 ],
                 'intent' => 'spending_analysis',
                 'link' => ['label' => "عرض مصاريف {$catLabel}", 'href' => "/money?tab=expenses&cat={$detectedCat}"],
@@ -518,19 +577,17 @@ class AssistantService
         $byCat = $expenses->groupBy('category')->map(fn ($items) => round((float) $items->sum('amount'), 2))->sortDesc();
         $topCat = $byCat->keys()->first();
         $topAmt = $topCat ? $byCat->get($topCat) : 0;
-        $cmpPct = (int) ($summary['expenses']['comparison_percentage'] ?? 0);
 
         if ($total <= 0) {
-            $reply = 'لسه مفيش مصاريف مسجلة في الفترة المالية الحالية.';
+            $reply = "مفيش مصاريف مسجلة خلال {$periodLabel}.";
         } else {
             $topName = self::CATEGORY_LABELS[$topCat] ?? 'متنوع';
-            $cmpText = $cmpPct > 0 ? "بزيادة {$cmpPct}% عن الفترة السابقة" : ($cmpPct < 0 ? 'بوفر ' . abs($cmpPct) . '% عن الفترة السابقة' : 'بنفس معدل الفترة السابقة');
-            $reply = 'إجمالي مصروفاتك ' . number_format($total, 2) . ' ج.م (' . $cmpText . '). أعلى بند صرف هو «' . $topName . '» بمبلغ ' . number_format($topAmt, 2) . ' ج.م.';
+            $reply = "إجمالي مصروفاتك خلال {$periodLabel}: " . number_format($total, 2) . ' ج.م. أعلى بند صرف هو «' . $topName . '» بمبلغ ' . number_format($topAmt, 2) . ' ج.م.';
         }
 
         return [
             'reply' => $reply,
-            'thinking_steps' => ['تجميع مصاريف الفترة الحالية ومقارنة التصنيفات بالأعلى صرفاً.'],
+            'thinking_steps' => ["تجميع مصاريف {$periodLabel} ({$start} ➔ {$end}) وتحديد أعلى تصنيف."],
             'intent' => 'spending_analysis',
             'link' => ['label' => 'مراجعة المصاريف', 'href' => '/money?tab=expenses'],
             'context' => ['last_intent' => 'spending_analysis'],
@@ -1178,6 +1235,275 @@ class AssistantService
             'redirect_href' => '/plan',
             'redirect_label' => 'افتح جدول المراجعة في خطتي',
             'data' => $goal,
+        ];
+    }
+
+    /**
+     * خوارزمية الاستشارة البشرية: كشف الفجوات + قيود المحتوى + مصفوفة التصنيفات التجارية للشركات
+     */
+    private function handleStrategicBrandNiche(User $user, string $raw, string $normalized, array $summary): array
+    {
+        $c = $this->nlp->extractGoalConstraints($normalized);
+        $isNonTech = in_array('non_technical', $c['negations'], true);
+        $contentCampaign = GrowthCampaign::where('user_id', $user->id)
+            ->where('domain', 'content')
+            ->latest()
+            ->first();
+
+        $steps = [
+            'استخراج الهدف التجاري (جذب شركات البراندنج والديلات الإعلانية).',
+            $isNonTech ? 'تطبيق قيد الأسلوب: محتوى تقني/برمجي مبسط بدون كلام تيكنيكال معقد.' : 'تحليل زاوية المحتوى الأنسب للرعايات.',
+            $contentCampaign
+                ? "فحص قناة المستخدم المربوطة («{$contentCampaign->title}») لتحديد الجاهزية."
+                : 'فحص حساب المستخدم: لا توجد قناة محتوى مربوطة في مدير النمو بعد.',
+            'بناء مصفوفة التصنيفات التجارية وخطة جاهزية 4 أسابيع مع طلب الإذن.',
+        ];
+
+        $parts = [];
+        if ($c['topic'] === 'tech_programming' && $isNonTech) {
+            $parts[] = "فهمتك تماماً: أنت عايز تقدّم محتوى في مساحة التقنية والبرمجة **بلغة الناس العادية وبدون كلام تيكنيكال معقد**، وفي نفس الوقت تتحط في تصنيف (Category) واضح لشركات الإعلانات عشان تقدر تمضي معاها ديل براندنج.";
+        } elseif ($c['wants_sponsorship']) {
+            $parts[] = 'هدفك هو تجهيز حسابك وقناتك عشان تجيب ديلات وشراكات مع شركات البراندنج والإعلانات.';
+        } else {
+            $parts[] = 'خلينا نرتب التموضع التجاري (Positioning) لمحتواك عشان يكون مفهوم للجمهور وللمعلنين.';
+        }
+
+        // تشخيص الجاهزية الحقيقية وما ينقص المستخدم الآن
+        $gaps = [];
+        if (!$contentCampaign || empty($contentCampaign->source_identifier)) {
+            $gaps[] = 'ربط قناتك أو منصتك الأساسية لقياس ثبات المشاهدات والجمهور المستهدف.';
+        } else {
+            $cur = (int) $contentCampaign->current_value;
+            $gaps[] = "تثبيت هوية القناة («{$contentCampaign->title}» — الحالي {$cur}) في موضوع تجاري واحد بدل التشتت.";
+        }
+        $gaps[] = 'تحديد تصنيف إعلاني واضح في البايو والوصف (عشان وكالات الإعلانات تصنّفك صح).';
+        $gaps[] = 'تجهيز ملف تعريفي مختصر للرعايات (Media Kit) + 3 فيديوهات أمثلة تشبه إعلان البراند.';
+        $gaps[] = 'إضافة إيميل بيزنس واضح للتواصل المباشر مع شركات البراندنج.';
+
+        $parts[] = "إيه اللي ناقصك عشان توصل لديل:\n• " . implode("\n• ", $gaps);
+
+        // مصفوفة التصنيفات التجارية حسب القيد والمجال
+        if ($c['topic'] === 'tech_programming') {
+            $parts[] = "أقوى 3 تصنيفات (Categories) تجيب لك شركات بدون كلام تيكنيكال:\n"
+                . "1) **تقنية الأعمال وأدوات الشغل (Business & Productivity Tech):** تشرح إزاي التكنولوجيا والذكاء بيوفروا وقت وفلوس للموظف وصاحب المشروع — ده يجيب لك شركات البرمجيات، الاستضافة، والخدمات المالية.\n"
+                . "2) **بناء المشاريع والأتمتة بدون كود (No-Code & Digital Builders):** إزاي تعمل موقع أو متجر أو نظام شغل بدون ما تكتب سطر كود — جمهورها أصحاب قرار وده أعلى سعر إعلان.\n"
+                . "3) **تبسيط التكنولوجيا والقرار اليومي (Everyday Tech Explained):** حكايات المنتجات والتطبيقات وتجربتها ببساطة — أوسع انتشار ومناسب لشركات الموبايل والاتصالات والبنوك الرقمية.";
+        } else {
+            $parts[] = "أنسب زوايا تصنّفك عند شركات الإعلانات:\n"
+                . "1) **حلول عملية للمشاكل اليومية (Solution-Driven):** تجذب براندات الأدوات والتطبيقات.\n"
+                . "2) **تجارب ومقارنات قرار الشراء (Buyer Decision):** أعلى تحويل للشركات وأسهل في بيع الديلات.\n"
+                . "3) **قصص نجاح وتطوير البيزنس:** تجذب الرعايات المستمرة والمنصات التعليمية.";
+        }
+
+        $parts[] = 'تسمحلي أنشئ لك خطة 28 يوم في «خطتي» باسم «بناء تصنيف البراندات وتجهيز الـ Media Kit» بمهام يومية واضحة؟';
+
+        $goalTitle = $isNonTech
+            ? 'بناء كاتجوري تقنية الأعمال وتجهيز ملف البراندنج'
+            : 'تجهيز القناة والتصنيف لجذب شركات الإعلانات';
+
+        $action = [
+            'type' => 'create_goal',
+            'label' => 'اسمح بإنشاء خطة البراندنج (4 أسابيع)',
+            'summary' => "{$goalTitle} · 28 يوم · 30 دقيقة/يوم",
+            'payload' => [
+                'title' => $goalTitle,
+                'domain' => 'content',
+                'total_hours' => 14,
+                'daily_minutes' => 30,
+                'start_date' => Carbon::today()->toDateString(),
+                'deadline' => Carbon::today()->addDays(27)->toDateString(),
+                'target_amount' => null,
+            ],
+        ];
+
+        return [
+            'reply' => implode("\n\n", $parts),
+            'thinking_steps' => $steps,
+            'intent' => 'strategic_brand_niche',
+            'permission_action' => $action,
+            'link' => ['label' => 'افتح أدوات المحتوى للبحث', 'href' => '/goals/studio?tab=research&domain=content'],
+            'context' => [
+                'last_intent' => 'strategic_brand_niche',
+                'pending_action' => $action,
+            ],
+        ];
+    }
+
+    /**
+     * خوارزمية التنبؤ بيوم نفاد الرصيد (Burn-Rate & Zero-Day Predictor)
+     */
+    private function handleBurnRate(array $summary): array
+    {
+        if (!($summary['salary']['is_set'] ?? false)) {
+            return $this->handleDailyBudget($summary);
+        }
+
+        $fiscalStart = Carbon::parse($summary['fiscal_period']['start']);
+        $today = Carbon::today();
+        $daysPassed = max(1, (int) $fiscalStart->diffInDays($today) + 1);
+        $daysRemaining = max(1, (int) ($summary['fiscal_period']['days_remaining'] ?? 1));
+
+        $spentSoFar = (float) ($summary['expenses']['fiscal_total'] ?? 0);
+        $burnRate = round($spentSoFar / $daysPassed, 2);
+        $availMonth = (float) ($summary['budget']['available_month'] ?? 0);
+        $allowedToday = (float) ($summary['budget']['allowed_today'] ?? 0);
+
+        if ($burnRate <= 0) {
+            return [
+                'reply' => 'لسه مفيش مصاريف كافية لحساب سرعة الصرف اليومية — مرتبك متأمن ومسموح لك النهاردة ' . number_format($allowedToday, 0) . ' ج.م.',
+                'thinking_steps' => ['معدل الصرف اليومي = 0 ج.م حتى الآن.'],
+                'intent' => 'burn_rate',
+            ];
+        }
+
+        $daysUntilZero = $availMonth > 0 ? (int) floor($availMonth / $burnRate) : 0;
+        $zeroDate = $today->copy()->addDays($daysUntilZero)->toDateString();
+
+        if ($availMonth <= 0) {
+            $reply = 'تنبيه: صافي المتاح خلص بالفعل وبمعدل صرفك (' . number_format($burnRate, 0) . ' ج.م/يوم) هتدخل في عجز متزايد لحد يوم القبض.';
+        } elseif ($daysUntilZero < $daysRemaining) {
+            $gapDays = $daysRemaining - $daysUntilZero;
+            $reply = 'تحذير معدل الصرف: بتصرف بمتوسط ' . number_format($burnRate, 0) . ' ج.م في اليوم. لو كملت كده، فلوسك المتاحة (' . number_format($availMonth, 0) . " ج.م) هتخلص يوم {$zeroDate} — يعني قبل يوم القبض بـ {$gapDays} أيام! الصح تنزل صرفك لـ " . number_format($allowedToday, 0) . ' ج.م/يوم.';
+        } else {
+            $reply = 'وضعك سليم: معدل صرفك الحالي ' . number_format($burnRate, 0) . ' ج.م/يوم، وده هيكفيك لحد يوم القبض مرتاح (مسموحك اليومي ' . number_format($allowedToday, 0) . ' ج.م).';
+        }
+
+        return [
+            'reply' => $reply,
+            'thinking_steps' => [
+                "حساب سرعة الصرف اليومية: " . number_format($spentSoFar, 0) . " ÷ {$daysPassed} أيام = " . number_format($burnRate, 0) . ' ج.م/يوم.',
+                'مقارنة الأيام حتى الصفر (' . $daysUntilZero . ' يوم) مع المتبقي ليوم القبض (' . $daysRemaining . ' يوم).',
+            ],
+            'intent' => 'burn_rate',
+            'link' => ['label' => 'تفاصيل الفلوس', 'href' => '/money'],
+            'context' => ['last_intent' => 'burn_rate'],
+        ];
+    }
+
+    /**
+     * خوارزمية كشف المصاريف المتكررة شهرياً (Recurring Expense Detector)
+     */
+    private function handleRecurringCheck(User $user): array
+    {
+        $since = Carbon::today()->subDays(95)->toDateString();
+        $expenses = $user->expenses()->whereDate('date', '>=', $since)->orderByDesc('date')->get();
+
+        $grouped = [];
+        foreach ($expenses as $e) {
+            $key = $this->nlp->normalizeArabic((string) $e->title);
+            if ($key === '') continue;
+            $ym = Carbon::parse($e->date)->format('Y-m');
+            $grouped[$key]['months'][$ym] = true;
+            $grouped[$key]['title'] = $e->title;
+            $grouped[$key]['amounts'][] = (float) $e->amount;
+        }
+
+        $recurring = [];
+        foreach ($grouped as $item) {
+            if (count($item['months']) >= 2) {
+                $avg = round(array_sum($item['amounts']) / count($item['amounts']), 0);
+                $recurring[] = "«{$item['title']}» (متكرر " . count($item['months']) . " شهور بمتوسط " . number_format($avg, 0) . ' ج.م)';
+            }
+        }
+
+        $reply = empty($recurring)
+            ? 'لسه مفيش مصاريف متكررة واضحة في آخر 3 شهور. كل ما تسجل مصاريفك بانتظام هقدر ألقطلك البنود الثابتة لوحدي.'
+            : "لقطتلك المصاريف الثابتة اللي بتتكرر كل شهر:\n• " . implode("\n• ", array_slice($recurring, 0, 5)) . "\nتقدر تضيف المهم منها كالتزام شهري في تبويب الأقساط عشان يتحجز أوتوماتيك من مرتبك.";
+
+        return [
+            'reply' => $reply,
+            'thinking_steps' => [
+                'فحص مصاريف آخر 95 يوم وتجميع البنود المتكررة في أكثر من شهر.',
+            ],
+            'intent' => 'recurring_check',
+            'link' => ['label' => 'افتح الأقساط والالتزامات', 'href' => '/money?tab=installments'],
+        ];
+    }
+
+    /**
+     * خوارزمية التعديل والحذف المرجعي (Reference Resolution): "امسح آخر مصروف / عدل آخر مبلغ"
+     */
+    private function handleMutationRef(User $user, string $normalized): array
+    {
+        $latestExpense = $user->expenses()->orderByDesc('id')->first();
+        if (!$latestExpense) {
+            return [
+                'reply' => 'معندكش مصاريف مسجلة حالياً عشان أعدلها أو أمسحها.',
+                'thinking_steps' => ['البحث عن آخر مصروف في الحساب: لا يوجد.'],
+                'intent' => 'mutation_ref',
+            ];
+        }
+
+        if (str_contains($normalized, 'امسح') || str_contains($normalized, 'احذف') || str_contains($normalized, 'شيل')) {
+            return [
+                'reply' => "آخر مصروف مسجل هو «{$latestExpense->title}» بمبلغ " . number_format((float) $latestExpense->amount, 2) . " ج.م (بتاريخ {$latestExpense->date->format('Y-m-d')}). تسمحلي أمسحه نهائياً؟",
+                'thinking_steps' => [
+                    "ربط الطلب المرجعي بآخر مصروف (#{$latestExpense->id} — {$latestExpense->title}).",
+                    'طلب إذن صريح قبل الحذف.',
+                ],
+                'intent' => 'mutation_ref',
+                'permission_action' => [
+                    'type' => 'delete_expense',
+                    'label' => 'اسمح بحذف المصروف',
+                    'summary' => "حذف: {$latestExpense->title} (" . number_format((float) $latestExpense->amount, 2) . ' ج.م)',
+                    'payload' => ['expense_id' => $latestExpense->id],
+                ],
+            ];
+        }
+
+        $newAmount = $this->extractFirstNumber($normalized);
+        if ($newAmount === null || $newAmount < 0.01 || $newAmount > 999999999.99) {
+            return [
+                'reply' => "آخر مصروف هو «{$latestExpense->title}» بـ " . number_format((float) $latestExpense->amount, 2) . ' ج.م. قولي الرقم الجديد (مثلاً: «عدّل آخر مصروف لـ 120»).',
+                'thinking_steps' => ['تحديد آخر مصروف لكن لم يُذكر المبلغ الجديد بشكل صحيح.'],
+                'intent' => 'mutation_ref',
+            ];
+        }
+
+        return [
+            'reply' => "تسمحلي أعدّل آخر مصروف («{$latestExpense->title}») من " . number_format((float) $latestExpense->amount, 2) . ' ج.م إلى ' . number_format($newAmount, 2) . ' ج.م؟',
+            'thinking_steps' => [
+                "ربط الطلب بآخر مصروف (#{$latestExpense->id}) واستخراج المبلغ الجديد (" . number_format($newAmount, 2) . ' ج.م).',
+                'التحقق من حدود الأمان وطلب الإذن.',
+            ],
+            'intent' => 'mutation_ref',
+            'permission_action' => [
+                'type' => 'update_expense',
+                'label' => 'اسمح بتعديل المصروف',
+                'summary' => "{$latestExpense->title}: " . number_format((float) $latestExpense->amount, 2) . ' ➔ ' . number_format($newAmount, 2) . ' ج.م',
+                'payload' => ['expense_id' => $latestExpense->id, 'amount' => $newAmount],
+            ],
+        ];
+    }
+
+    private function executeDeleteExpense(User $user, array $payload): array
+    {
+        $expense = Expense::where('user_id', $user->id)->findOrFail((int) ($payload['expense_id'] ?? 0));
+        $title = $expense->title;
+        $expense->delete();
+
+        return [
+            'message' => "تم حذف مصروف «{$title}» وتحديث رقم النهاردة.",
+            'redirect_href' => '/money?tab=expenses',
+            'redirect_label' => 'راجع المصاريف في الفلوس',
+        ];
+    }
+
+    private function executeUpdateExpense(User $user, array $payload): array
+    {
+        $amount = round((float) ($payload['amount'] ?? 0), 2);
+        if ($amount < 0.01 || $amount > 999999999.99) {
+            throw new \InvalidArgumentException('المبلغ لازم يكون بين 0.01 و 999,999,999.99 ج.م.');
+        }
+
+        $expense = Expense::where('user_id', $user->id)->findOrFail((int) ($payload['expense_id'] ?? 0));
+        $expense->update(['amount' => $amount]);
+
+        return [
+            'message' => "تم تعديل «{$expense->title}» إلى " . number_format($amount, 2) . ' ج.م.',
+            'redirect_href' => '/money?tab=expenses',
+            'redirect_label' => 'اعرض المصروف في الفلوس',
+            'data' => $expense,
         ];
     }
 }

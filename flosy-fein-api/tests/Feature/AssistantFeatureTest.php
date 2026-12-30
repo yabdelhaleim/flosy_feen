@@ -253,4 +253,104 @@ class AssistantFeatureTest extends TestCase
         $followRes->assertStatus(200)->assertJsonPath('data.intent', 'spending_analysis');
         $this->assertStringContainsString('300', $followRes->json('data.reply'));
     }
+
+    public function test_human_strategic_advisory_for_non_tech_programming_and_brand_deals(): void
+    {
+        $user = $this->createUser(['salary_amount' => 15000]);
+        Sanctum::actingAs($user);
+
+        // الصياغة البشرية الدقيقة: محتوى برمجة بدون تيكنيكال + كاتجوري لشركات الإعلانات والديل
+        $stratRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'انا عايز اعمل محتوي عن البرمجه بس مش عايز اتكلم تيكنيكال وعايز احدد كاتجري مطلوب علشان شركات الاعلانات تصنفني واوصل لديل براندنج',
+        ]);
+        $stratRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'strategic_brand_niche')
+            ->assertJsonPath('data.permission_action.type', 'create_goal');
+
+        $reply = $stratRes->json('data.reply');
+        $this->assertStringContainsString('بدون كلام تيكنيكال', $reply);
+        $this->assertStringContainsString('Media Kit', $reply);
+        $this->assertStringContainsString('No-Code', $reply);
+
+        // السؤال التكميلي: إيه اللي ناقص عندي عشان شركات البراندنج تمضي معايا؟
+        $gapRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'عايز اجيب شركات براندنج تمضي معايا قولي اعمل كده ازاي وايه اللي ناقص عندي',
+        ]);
+        $gapRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'strategic_brand_niche');
+        $this->assertStringContainsString('اللي ناقصك', $gapRes->json('data.reply'));
+
+        // الموافقة على تحويل خطة الجاهزية إلى خطتي
+        $this->postJson('/api/assistant/execute', [
+            'type' => 'create_goal',
+            'payload' => $stratRes->json('data.permission_action.payload'),
+        ])->assertStatus(200)->assertJsonPath('data.redirect_href', '/plan');
+    }
+
+    public function test_word_numbers_multi_intent_time_resolver_burn_rate_recurring_and_mutations(): void
+    {
+        $user = $this->createUser(['salary_amount' => 15000, 'salary_day' => 25]);
+        Sanctum::actingAs($user);
+
+        // 1. الأرقام بالحروف العامية: ميتين جنيه كافيه
+        $wordNumRes = $this->postJson('/api/assistant/chat', ['message' => 'صرفت ميتين جنيه كافيه']);
+        $wordNumRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'expense_draft')
+            ->assertJsonPath('data.permission_action.payload.amount', 200);
+
+        // 2. جملة مركبة (Multi-Intent): سجل 80 جنيه اوبر وقولي فاضلي كام النهاردة
+        $multiRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'سجل 80 جنيه اوبر وقولي فاضلي كام النهاردة',
+        ]);
+        $multiRes->assertStatus(200)
+            ->assertJsonPath('data.intent', 'multi_intent')
+            ->assertJsonPath('data.permission_action.type', 'create_expense')
+            ->assertJsonPath('data.permission_action.payload.amount', 80);
+        $this->assertStringContainsString('فاضل لك النهاردة', $multiRes->json('data.reply'));
+
+        // 3. الزمن المرن (امبارح) + كشف المتكرر في شهرين
+        $this->postJson('/api/expenses', [
+            'title' => 'باقة نت',
+            'amount' => 250,
+            'category' => 'bills',
+            'date' => Carbon::yesterday()->toDateString(),
+        ])->assertStatus(201);
+
+        $this->postJson('/api/expenses', [
+            'title' => 'باقة نت',
+            'amount' => 250,
+            'category' => 'bills',
+            'date' => Carbon::today()->subDays(35)->toDateString(),
+        ])->assertStatus(201);
+
+        $yesterdayRes = $this->postJson('/api/assistant/chat', ['message' => 'صرفت كام امبارح؟']);
+        $yesterdayRes->assertStatus(200)->assertJsonPath('data.intent', 'spending_analysis');
+        $this->assertStringContainsString('250.00', $yesterdayRes->json('data.reply'));
+
+        $recRes = $this->postJson('/api/assistant/chat', ['message' => 'ايه المصاريف المتكررة كل شهر؟']);
+        $recRes->assertStatus(200)->assertJsonPath('data.intent', 'recurring_check');
+        $this->assertStringContainsString('باقة نت', $recRes->json('data.reply'));
+
+        // 4. توقع معدل الصرف (Burn Rate)
+        $burnRes = $this->postJson('/api/assistant/chat', ['message' => 'المرتب هيكفي امتي بمعدل الصرف؟']);
+        $burnRes->assertStatus(200)->assertJsonPath('data.intent', 'burn_rate');
+
+        // 5. التعديل والحذف المرجعي (Reference Resolution)
+        $updDraft = $this->postJson('/api/assistant/chat', ['message' => 'عدّل آخر مصروف لـ 320']);
+        $updDraft->assertStatus(200)->assertJsonPath('data.permission_action.type', 'update_expense');
+
+        $this->postJson('/api/assistant/execute', [
+            'type' => 'update_expense',
+            'payload' => $updDraft->json('data.permission_action.payload'),
+        ])->assertStatus(200);
+        $this->assertDatabaseHas('expenses', ['title' => 'باقة نت', 'amount' => 320.00]);
+
+        $delDraft = $this->postJson('/api/assistant/chat', ['message' => 'امسح آخر مصروف']);
+        $delDraft->assertStatus(200)->assertJsonPath('data.permission_action.type', 'delete_expense');
+
+        $this->postJson('/api/assistant/execute', [
+            'type' => 'delete_expense',
+            'payload' => $delDraft->json('data.permission_action.payload'),
+        ])->assertStatus(200);
+    }
 }

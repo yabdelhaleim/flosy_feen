@@ -15,7 +15,7 @@ export function AppBar({
   action?: React.ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-30 bg-[#050505]/95 border-b border-[#2A2A2A] px-4 min-h-[52px] py-2 flex items-center justify-between">
+    <header className="sticky top-0 z-30 bg-[#050505] border-b border-[#2A2A2A] px-4 min-h-[52px] py-2 flex items-center justify-between">
       <div>
         <h1 className="text-[20px] font-bold leading-[1.3] text-[#FFFFFF]">{title}</h1>
         {subtitle && <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">{subtitle}</p>}
@@ -432,7 +432,7 @@ export function FormField({
 export function Toast({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[90%] bg-[#1D1D1D] border border-[#C4FF00] text-[#FFFFFF] px-4 py-2 rounded-[999px] text-[12px] font-semibold whitespace-nowrap">
+    <div className="fixed bottom-[136px] left-1/2 -translate-x-1/2 z-50 max-w-[90%] bg-[#1D1D1D] border border-[#C4FF00] text-[#FFFFFF] px-4 py-2 rounded-[999px] text-[12px] font-semibold whitespace-nowrap">
       {message}
     </div>
   );

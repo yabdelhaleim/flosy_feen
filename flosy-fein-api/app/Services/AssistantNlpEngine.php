@@ -25,6 +25,10 @@ class AssistantNlpEngine
         'studio_research' => ['label' => 'بحث ترندات وأفكار محتوى'],
         'study_summarize' => ['label' => 'تلخيص فيديو أو درس وجدولة المراجعة'],
         'app_guide' => ['label' => 'شرح طريقة استخدام جزء في التطبيق'],
+        'strategic_brand_niche' => ['label' => 'استشارة وتخطيط للمحتوى والرعايات التجارية'],
+        'mutation_ref' => ['label' => 'تعديل أو حذف آخر مصروف أو مهمة'],
+        'burn_rate' => ['label' => 'توقع موعد نفاد المرتب بمعدل الصرف'],
+        'recurring_check' => ['label' => 'اكتشاف المصاريف المتكررة شهرياً'],
     ];
 
     /**
@@ -112,6 +116,26 @@ class AssistantNlpEngine
             'ابدا منين' => 60, 'ازاي اضيف' => 55, 'ازاي استخدم' => 55,
             'شرح' => 45, 'البرنامج بيشتغل' => 55, 'تعديل المرتب فين' => 55,
         ],
+        'strategic_brand_niche' => [
+            'براندنج' => 65, 'براند' => 45, 'شركات اعلانات' => 70, 'شركات' => 30,
+            'تمضي' => 60, 'ديل' => 65, 'رعايات' => 65, 'رعايه' => 60, 'سبونسر' => 65,
+            'كاتجري' => 60, 'كاتجوري' => 60, 'تصنفني' => 65, 'ناقص عندي' => 60,
+            'ناقصني' => 55, 'تيكنيكال' => 55, 'مش عايز اتكلم' => 45, 'من غير كود' => 55,
+            'محتوي عن' => 40, 'اعلانات' => 35, 'توسيع' => 30,
+        ],
+        'mutation_ref' => [
+            'امسح اخر مصروف' => 75, 'احذف اخر مصروف' => 75, 'امسح المصروف' => 65,
+            'عدّل اخر مصروف' => 75, 'عدل اخر مصروف' => 75, 'خلي اخر مبلغ' => 70,
+            'بدل ما' => 40, 'اجل مهمه' => 60, 'اجل المهمه' => 60, 'لغيت' => 35,
+        ],
+        'burn_rate' => [
+            'هيخلص امتي' => 70, 'هيخلص يوم' => 65, 'المرتب هيكفي' => 65,
+            'هيكفي امتي' => 60, 'معدل الصرف' => 55, 'هتزنق امتي' => 65,
+        ],
+        'recurring_check' => [
+            'متكرر' => 55, 'كل شهر' => 45, 'المتكرره' => 60, 'ثابته' => 45,
+            'ايه اللي بيتكرر' => 70, 'مصاريف ثابته' => 65,
+        ],
     ];
 
     public function normalizeArabic(string $text): string
@@ -135,6 +159,153 @@ class AssistantNlpEngine
         $text = preg_replace('/([اويهه])\1+\b/u', '$1', $text) ?? $text;
 
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+    }
+
+    /**
+     * تحويل الأرقام المكتوبة بالحروف العامية والفصحى إلى أرقام (مثل: ميتين -> 200، عشر تلاف -> 10000)
+     */
+    public function normalizeWordNumbers(string $normalized): string
+    {
+        $replacements = [
+            '/\bعشر تلاف\b/u' => '10000',
+            '/\bعشره الاف\b/u' => '10000',
+            '/\bخمس تلاف\b/u' => '5000',
+            '/\bخمسه الاف\b/u' => '5000',
+            '/\bتلت تلاف\b/u' => '3000',
+            '/\bتلات تلاف\b/u' => '3000',
+            '/\bاربع تلاف\b/u' => '4000',
+            '/\bالفين ونص\b/u' => '2500',
+            '/\bالفين\b/u' => '2000',
+            '/\bالف ونص\b/u' => '1500',
+            '/\bالف\b/u' => '1000',
+            '/\bتسعميه\b/u' => '900',
+            '/\bتمنميه\b/u' => '800',
+            '/\bسبعميه\b/u' => '700',
+            '/\bستميه\b/u' => '600',
+            '/\bخمسميه\b/u' => '500',
+            '/\bربعميه\b/u' => '400',
+            '/\bتلتميه\b/u' => '300',
+            '/\bتلتوميه\b/u' => '300',
+            '/\bميتين\b/u' => '200',
+            '/\bمايتين\b/u' => '200',
+            '/\bميه وخمسين\b/u' => '150',
+            '/\bميه\b/u' => '100',
+            '/\bمايه\b/u' => '100',
+            '/\bتسعين\b/u' => '90',
+            '/\bتمانين\b/u' => '80',
+            '/\bسبعين\b/u' => '70',
+            '/\bستين\b/u' => '60',
+            '/\bخمسين\b/u' => '50',
+            '/\bاربعين\b/u' => '40',
+            '/\bتلاتين\b/u' => '30',
+            '/\bعشرين\b/u' => '20',
+            '/\bعشره\b/u' => '10',
+        ];
+
+        return preg_replace(array_keys($replacements), array_values($replacements), $normalized) ?? $normalized;
+    }
+
+    /**
+     * تقسيم الجمل المركبة (Multi-Intent Splitter): مثل "سجل 80 جنيه اوبر وقولي فاضلي كام"
+     */
+    public function splitCompoundQuery(string $raw): array
+    {
+        $raw = trim($raw);
+        // لا تقسم لو كانت استشارة استراتيجية طويلة أو فيها روابط يوتيوب
+        $norm = $this->normalizeArabic($raw);
+        if (str_contains($norm, 'براند') || str_contains($norm, 'كاتجر') || str_contains($norm, 'تيكنيكال') || str_contains($norm, 'اعلانات') || preg_match('/https?:\/\//i', $raw)) {
+            return [$raw];
+        }
+
+        $parts = preg_split('/\s+(?:وبعدين|وكمان|وقولي|وقوللي|واحسبلي|واحسب|وسجل|وسجّل|وبعد كده)\s+/u', $raw);
+        if (!$parts || count($parts) < 2) {
+            return [$raw];
+        }
+
+        // إعادة الفعل الضمني بعد وقولي / واحسب
+        $clean = array_values(array_filter(array_map('trim', $parts), fn ($p) => mb_strlen($p, 'UTF-8') >= 4));
+        return count($clean) >= 2 ? array_slice($clean, 0, 2) : [$raw];
+    }
+
+    /**
+     * استخراج النطاق الزمني المرن (امبارح، أول امبارح، الأسبوع اللي فات، آخر X أيام)
+     */
+    public function extractDateRange(string $normalized): ?array
+    {
+        $today = \Carbon\Carbon::today();
+        if (str_contains($normalized, 'اول امبارح') || str_contains($normalized, 'أول أمس')) {
+            $d = $today->copy()->subDays(2)->toDateString();
+            return ['start' => $d, 'end' => $d, 'label' => 'أول امبارح'];
+        }
+        if (str_contains($normalized, 'امبارح') || str_contains($normalized, 'امس')) {
+            $d = $today->copy()->subDay()->toDateString();
+            return ['start' => $d, 'end' => $d, 'label' => 'امبارح'];
+        }
+        if (str_contains($normalized, 'النهارده') && str_contains($normalized, 'صرفت كام')) {
+            $d = $today->toDateString();
+            return ['start' => $d, 'end' => $d, 'label' => 'النهاردة'];
+        }
+        if (str_contains($normalized, 'الاسبوع اللي فات') || str_contains($normalized, 'الاسبوع الماضي')) {
+            return [
+                'start' => $today->copy()->subDays(13)->toDateString(),
+                'end' => $today->copy()->subDays(7)->toDateString(),
+                'label' => 'الأسبوع اللي فات',
+            ];
+        }
+        if (str_contains($normalized, 'الاسبوع ده') || str_contains($normalized, 'اخر اسبوع')) {
+            return [
+                'start' => $today->copy()->subDays(6)->toDateString(),
+                'end' => $today->toDateString(),
+                'label' => 'الأسبوع ده',
+            ];
+        }
+        if (preg_match('/اخر\s*(\d+)\s*(يوم|ايام)/u', $normalized, $m)) {
+            $days = max(1, min(90, (int) $m[1]));
+            return [
+                'start' => $today->copy()->subDays($days - 1)->toDateString(),
+                'end' => $today->toDateString(),
+                'label' => "آخر {$days} أيام",
+            ];
+        }
+        if (str_contains($normalized, 'الشهر اللي فات') || str_contains($normalized, 'الشهر الماضي')) {
+            $prev = $today->copy()->subMonthNoOverflow();
+            return [
+                'start' => $prev->copy()->startOfMonth()->toDateString(),
+                'end' => $prev->copy()->endOfMonth()->toDateString(),
+                'label' => 'الشهر اللي فات',
+            ];
+        }
+        return null;
+    }
+
+    /**
+     * استخراج الهدف + القيود المنفية + النتيجة التجارية (Goal-Constraint-Outcome Parser)
+     */
+    public function extractGoalConstraints(string $normalized): array
+    {
+        $negations = [];
+        if (str_contains($normalized, 'تيكنيكال') || str_contains($normalized, 'مش عايز اتكلم') || str_contains($normalized, 'من غير كود') || str_contains($normalized, 'بدون كود') || str_contains($normalized, 'بسيط')) {
+            $negations[] = 'non_technical';
+        }
+
+        $topic = 'general_content';
+        if (str_contains($normalized, 'برمج') || str_contains($normalized, 'تقني') || str_contains($normalized, 'ذكاء') || str_contains($normalized, 'تكنولوج')) {
+            $topic = 'tech_programming';
+        } elseif (str_contains($normalized, 'مال') || str_contains($normalized, 'فلوس') || str_contains($normalized, 'بيزنس') || str_contains($normalized, 'تسويق')) {
+            $topic = 'business_finance';
+        }
+
+        $wantsSponsorship = str_contains($normalized, 'براند') || str_contains($normalized, 'اعلانات') || str_contains($normalized, 'ديل') || str_contains($normalized, 'تمضي') || str_contains($normalized, 'رعاي') || str_contains($normalized, 'سبونسر');
+        $wantsCategory = str_contains($normalized, 'كاتجر') || str_contains($normalized, 'تصنفني') || str_contains($normalized, 'تصنيف');
+        $asksGap = str_contains($normalized, 'ناقص') || str_contains($normalized, 'ازاي') || str_contains($normalized, 'اعمل كده');
+
+        return [
+            'topic' => $topic,
+            'negations' => $negations,
+            'wants_sponsorship' => $wantsSponsorship,
+            'wants_category' => $wantsCategory,
+            'asks_gap' => $asksGap,
+        ];
     }
 
     /**
@@ -225,7 +396,7 @@ class AssistantNlpEngine
      */
     public function classify(int $userId, string $raw, array $context = []): array
     {
-        $normalized = $this->normalizeArabic($raw);
+        $normalized = $this->normalizeWordNumbers($this->normalizeArabic($raw));
         $tokens = $this->extractTokens($normalized);
         $hasNumber = preg_match('/\d+(?:\.\d{1,2})?/', $normalized) === 1;
         $hasYoutubeUrl = preg_match('/https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/\S+/i', $raw) === 1;
@@ -305,6 +476,13 @@ class AssistantNlpEngine
         } else {
             // مصروف بلا رقم يقل وزنه لصالح تحليل الصرف أو الاستعلام
             $scores['expense_draft'] *= 0.45;
+        }
+
+        // إشارة استراتيجية: قيود محتوى + شركات براندنج / تصنيف إعلاني
+        $constraints = $this->extractGoalConstraints($normalized);
+        if ($constraints['wants_sponsorship'] || !empty($constraints['negations']) || $constraints['wants_category']) {
+            $scores['strategic_brand_niche'] += 55;
+            $signalsByIntent['strategic_brand_niche'][] = 'طلب استراتيجي يجمع بين التخصص والقيود أو الرعايات';
         }
 
         // 3. قاعدة المعرفة المتعلّمة من المستخدمين (Active Learned Phrases)
