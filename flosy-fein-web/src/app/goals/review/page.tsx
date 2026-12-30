@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goalApi, getUser } from "@/lib/api";
 import GoalsSubNav from "@/components/GoalsSubNav";
-import { ArrowRight, Trophy, Plus, CheckCircle2, Zap, BarChart2 } from "lucide-react";
+import { Trophy, Plus, CheckCircle2, Zap, BarChart2 } from "lucide-react";
 
 export default function WeeklyReviewPage() {
   const router = useRouter();

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { dashboardApi, goalApi, getUser, profileApi } from "@/lib/api";
+import { dashboardApi, goalApi, copilotApi, getUser, profileApi } from "@/lib/api";
+import { getDomainMeta, toLocalDateString } from "@/lib/vanta";
 import AppLogo from "@/components/AppLogo";
 import {
   Wallet,
@@ -19,6 +20,9 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Flame,
+  AlertTriangle,
+  Bot,
+  Mic,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -26,6 +30,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [goalStats, setGoalStats] = useState<any>(null);
+  const [leadCampaign, setLeadCampaign] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<"both" | "installments" | "expenses">("both");
 
@@ -69,12 +74,14 @@ export default function DashboardPage() {
       }
       setUser(currentUser);
 
-      const [data, goalsRes] = await Promise.all([
+      const [data, goalsRes, campaignsRes] = await Promise.all([
         dashboardApi.getSummary(),
         goalApi.getDashboard().catch(() => null),
+        copilotApi.getCampaigns().catch(() => []),
       ]);
       setSummary(data);
       setGoalStats(goalsRes);
+      setLeadCampaign(campaignsRes?.[0] ?? null);
       if (data?.salary?.amount) setNewSalary(data.salary.amount.toString());
       if (data?.salary?.day) setNewSalaryDay(data.salary.day.toString());
     } catch (err) {
@@ -147,13 +154,32 @@ export default function DashboardPage() {
     remainingLabel = "بعد خصم الأقساط فقط";
   }
 
-  const comparisonPercent = summary?.expenses?.comparison_percentage ?? 12;
+  const comparisonPercent = Number(summary?.expenses?.comparison_percentage ?? 0);
   const upcomingItem = summary?.upcoming_installments?.[0];
+  const overdueInstallmentsCount = Number(summary?.installments?.overdue_count ?? 0);
+  const overdueInstallmentsTotal = Number(summary?.installments?.overdue_total ?? 0);
+  const todayStr = toLocalDateString();
+
   const todayTasks = goalStats?.today_tasks ?? [];
-  const firstPendingTask = todayTasks.find((t: any) => t.status !== "completed");
+  const pendingTasks = todayTasks.filter((t: any) => t.status !== "completed");
+  const firstPendingTask = pendingTasks[0];
+  const overdueTasksCount = pendingTasks.filter(
+    (t: any) => t.scheduled_date && t.scheduled_date < todayStr
+  ).length;
   const hasAnyGoals = (goalStats?.goals?.length ?? 0) > 0;
   const todayGoalTasksCount = todayTasks.length;
   const streakDays = goalStats?.stats?.streak ?? 0;
+  const salaryAmount = Number(summary?.salary?.amount ?? 0);
+
+  const realAlertsCount =
+    (overdueInstallmentsCount > 0 ? 1 : 0) +
+    (upcomingItem ? 1 : 0) +
+    (overdueTasksCount > 0 ? 1 : 0) +
+    (salaryAmount === 0 ? 1 : 0);
+
+  const firstDomainMeta = firstPendingTask
+    ? getDomainMeta(firstPendingTask.goal?.domain)
+    : null;
 
   return (
     <div className="flex-1 flex flex-col bg-[#050505] text-white min-h-screen pb-28 px-4 pt-5 space-y-4 select-none relative overflow-hidden">
@@ -168,30 +194,87 @@ export default function DashboardPage() {
           <button
             onClick={() => setShowNotificationsModal(true)}
             className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white relative hover:border-[#C4FF00] transition-colors"
-            title="الإشعارات"
+            title="تنبيهات المساعد"
           >
             <Bell className="w-4.5 h-4.5" />
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#C4FF00] text-[#050505] text-[10px] font-black rounded-full flex items-center justify-center">
-              2
-            </span>
+            {realAlertsCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#C4FF00] text-[#050505] text-[10px] font-black rounded-full flex items-center justify-center">
+                {realAlertsCount}
+              </span>
+            )}
           </button>
 
           <Link
             href="/profile"
-            className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-[#C4FF00] hover:border-[#C4FF00] transition-colors"
+            className="h-10 px-3 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center gap-1.5 text-white hover:border-[#C4FF00] transition-colors"
           >
-            <User className="w-4.5 h-4.5" />
+            <User className="w-4 h-4 text-[#C4FF00]" />
+            <span className="text-[11px] font-bold">حسابي</span>
           </Link>
         </div>
       </div>
 
-      {/* تحية المستخدم */}
+      {/* تحية المساعد */}
       <div className="flex items-center justify-between px-1">
-        <h1 className="text-xl font-black text-white">
-          أهلاً، <span className="text-[#C4FF00]">{user?.name?.split(" ")[0] || "يوسف"}</span> 👋
-        </h1>
-        <span className="text-[10px] font-bold tracking-widest text-[#888888] uppercase">OVERVIEW</span>
+        <div>
+          <h1 className="text-xl font-black text-white">
+            أهلاً، <span className="text-[#C4FF00]">{user?.name?.split(" ")[0] || "يوسف"}</span> 👋
+          </h1>
+          <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">
+            ملخص وضعك المالي ومهمتك الأهم اليوم
+          </p>
+        </div>
+        <Link
+          href="/expenses?action=voice"
+          className="px-3 py-2 rounded-2xl bg-[#141414] border border-[#C4FF00]/40 hover:border-[#C4FF00] text-[#C4FF00] text-[11px] font-black flex items-center gap-1.5 shrink-0"
+        >
+          <Mic className="w-3.5 h-3.5" />
+          <span>مصروف صوتي</span>
+        </Link>
       </div>
+
+      {/* تنبيه ذكي فوري حسب أولوية الحالة */}
+      {salaryAmount === 0 ? (
+        <button
+          onClick={() => setShowSalaryModal(true)}
+          className="w-full text-right bg-amber-500/10 border border-amber-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2.5">
+            <Wallet className="w-4 h-4 text-amber-400 shrink-0" />
+            <p className="text-xs font-bold text-amber-200">
+              حدد مرتبك الشهري ليحسب لك المساعد المتبقي بدقة
+            </p>
+          </div>
+          <span className="text-[11px] font-black text-[#C4FF00] shrink-0">تحديد الآن</span>
+        </button>
+      ) : overdueInstallmentsCount > 0 ? (
+        <Link
+          href="/installments"
+          className="bg-rose-500/10 border border-rose-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <p className="text-xs font-bold text-rose-200">
+              تنبيه: لديك {overdueInstallmentsCount} قسط متأخر بقيمة{" "}
+              {overdueInstallmentsTotal.toLocaleString("en-US")} ج.م
+            </p>
+          </div>
+          <ChevronLeft className="w-4 h-4 text-rose-400 shrink-0" />
+        </Link>
+      ) : overdueTasksCount > 0 ? (
+        <Link
+          href="/goals"
+          className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2.5">
+            <Target className="w-4 h-4 text-amber-400 shrink-0" />
+            <p className="text-xs font-bold text-amber-200">
+              عندك {overdueTasksCount} مهام متأخرة من أيام فاتت — اضغط لإعادة توزيعها بدون ضغط
+            </p>
+          </div>
+          <ChevronLeft className="w-4 h-4 text-amber-400 shrink-0" />
+        </Link>
+      ) : null}
 
       {/* 2. كارت الصافي المتبقي (Hero Balance Card) — التصميم الضخم الواضح */}
       <div className="bg-[#141414] border border-[#2E2E2E] rounded-3xl p-5 shadow-2xl relative overflow-hidden">
@@ -279,9 +362,9 @@ export default function DashboardPage() {
               </div>
               <p className="text-[11px] text-[#9A9A9A] font-semibold mt-0.5">
                 {firstPendingTask
-                  ? `${firstPendingTask.goal?.title || "هدف نشط"} · ${firstPendingTask.estimated_minutes || 20} دقيقة`
+                  ? `${firstDomainMeta?.icon || "🎯"} ${firstPendingTask.goal?.title || "هدف نشط"} · ${firstPendingTask.duration_minutes || 20} دقيقة · +${firstPendingTask.xp_earned || 10} XP`
                   : hasAnyGoals
-                    ? "عاش! تقدر تراجع خطة النمو والأدوات"
+                    ? "عاش! أنجزت مهامك — تقدر تراجع خطة النمو والأدوات"
                     : "اختر مجالك والخطة هتنزل تلقائياً في ٣٠ ثانية"}
               </p>
             </div>
@@ -326,12 +409,27 @@ export default function DashboardPage() {
         ) : (
           <div className="flex items-center justify-between bg-[#050505] border border-[#2A2A2A] rounded-2xl px-3 py-2 text-[11px]">
             <span className="text-[#9A9A9A] font-bold">
-              أنهيت {todayGoalTasksCount} من {todayGoalTasksCount} مهام اليوم
+              أنهيت مهام اليوم بنجاح ✅
             </span>
             <Link href="/goals/copilot" className="text-[#C4FF00] font-black">
               خطة النمو والأدوات ←
             </Link>
           </div>
+        )}
+
+        {leadCampaign && (
+          <Link
+            href="/goals/copilot"
+            className="flex items-center justify-between bg-[#0B0B0B] border border-[#242424] hover:border-[#C4FF00]/50 rounded-2xl px-3 py-2 text-[11px] transition-colors"
+          >
+            <span className="text-[#9A9A9A] font-bold flex items-center gap-1.5 truncate">
+              <Bot className="w-3.5 h-3.5 text-[#C4FF00] shrink-0" />
+              <span className="truncate">مدير النمو: {leadCampaign.campaign?.title}</span>
+            </span>
+            <span className="text-[#C4FF00] font-black font-display shrink-0">
+              {leadCampaign.progress_pct ?? 0}%
+            </span>
+          </Link>
         )}
       </div>
 
@@ -350,7 +448,22 @@ export default function DashboardPage() {
               {(summary?.expenses?.total ?? 0).toLocaleString("en-US")}
             </p>
             <p className="text-[11px] font-bold text-[#9A9A9A] mt-0.5">
-              ج.م · <span className="text-rose-400">+{comparisonPercent}%</span>
+              ج.م ·{" "}
+              <span
+                className={
+                  comparisonPercent > 0
+                    ? "text-rose-400"
+                    : comparisonPercent < 0
+                      ? "text-emerald-400"
+                      : "text-[#9A9A9A]"
+                }
+              >
+                {comparisonPercent > 0
+                  ? `+${comparisonPercent}% عن السابق`
+                  : comparisonPercent < 0
+                    ? `${comparisonPercent}% وفر 🎉`
+                    : "نفس الشهر السابق"}
+              </span>
             </p>
           </div>
         </Link>
@@ -365,10 +478,12 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-sm font-black text-white truncate">
-              {upcomingItem?.title || "لا يوجد أقساط"}
+              {upcomingItem?.title || "لا يوجد أقساط قادمة"}
             </p>
-            <p className="text-[11px] font-bold text-[#C4FF00] mt-1">
-              {upcomingItem?.due_date || "مجدول تمام ✅"}
+            <p className="text-[11px] font-bold text-[#C4FF00] mt-1 font-display">
+              {upcomingItem
+                ? `${Number(upcomingItem.amount || 0).toLocaleString("en-US")} ج.م · ${upcomingItem.due_date}`
+                : "مجدول تمام ✅"}
             </p>
           </div>
         </Link>
@@ -456,26 +571,50 @@ export default function DashboardPage() {
             </div>
 
             <div className="space-y-2.5">
-              <div className="p-3.5 rounded-2xl bg-[#0B0B0B] border border-[#242424] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
-                  <Smartphone className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">تنبيه الأقساط الذكي</h4>
-                  <p className="text-[11px] text-[#9A9A9A] mt-0.5">
-                    يتم تنبيهك قبل موعد استحقاق أي قسط بـ 48 ساعة لتفادي أي غرامة.
-                  </p>
-                </div>
-              </div>
+              {overdueInstallmentsCount > 0 && (
+                <Link
+                  href="/installments"
+                  onClick={() => setShowNotificationsModal(false)}
+                  className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-3"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="text-xs font-bold text-white">أقساط متأخرة ({overdueInstallmentsCount})</h4>
+                    <p className="text-[11px] text-rose-200 mt-0.5">
+                      بإجمالي {overdueInstallmentsTotal.toLocaleString("en-US")} ج.م — اضغط للمراجعة والدفع.
+                    </p>
+                  </div>
+                </Link>
+              )}
+
+              {upcomingItem && (
+                <Link
+                  href="/installments"
+                  onClick={() => setShowNotificationsModal(false)}
+                  className="p-3.5 rounded-2xl bg-[#0B0B0B] border border-[#242424] flex items-start gap-3"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-white">القسط القادم: {upcomingItem.title}</h4>
+                    <p className="text-[11px] text-[#9A9A9A] mt-0.5">
+                      المبلغ: {Number(upcomingItem.amount || 0).toLocaleString("en-US")} ج.م · الموعد {upcomingItem.due_date}
+                    </p>
+                  </div>
+                </Link>
+              )}
 
               <div className="p-3.5 rounded-2xl bg-[#0B0B0B] border border-[#242424] flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-[#1D1D1D] text-[#C4FF00] flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-white">متابعة الميزانية اليومية</h4>
+                  <h4 className="text-xs font-bold text-white">تذكير المهام اليومية</h4>
                   <p className="text-[11px] text-[#9A9A9A] mt-0.5">
-                    سجل مصروفك بالصوت من شاشة المصروفات لمتابعة المتبقي لحظة بلحظة.
+                    {pendingTasks.length > 0
+                      ? `متبقي لك ${pendingTasks.length} مهام اليوم من خطة أهدافك.`
+                      : "أنجزت كل مهامك المجدولة اليوم!"}
                   </p>
                 </div>
               </div>

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { goalApi, getUser } from "@/lib/api";
+import { getDomainMeta } from "@/lib/vanta";
+import GoalsSubNav from "@/components/GoalsSubNav";
 import {
   ArrowRight,
   RefreshCw,
@@ -160,7 +162,7 @@ export default function GoalDetailPage() {
           </Link>
           <div>
             <p className="text-[10px] font-bold tracking-[0.2em] text-[#C4FF00] uppercase">
-              GOAL TIMELINE
+              {getDomainMeta(goal.domain).icon} {getDomainMeta(goal.domain).label}
             </p>
             <h1 className="text-lg font-black text-white">{goal.title}</h1>
           </div>
@@ -183,6 +185,8 @@ export default function GoalDetailPage() {
           </button>
         </div>
       </div>
+
+      <GoalsSubNav />
 
       {/* ملخص التقدم */}
       <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getUser, studioApi, copilotApi } from "@/lib/api";
 import GoalsSubNav from "@/components/GoalsSubNav";
+import GrowthWorkspaceNav from "@/components/GrowthWorkspaceNav";
 import {
   Search,
   Sparkles,
@@ -183,8 +184,9 @@ export default function SmartToolsHubPage() {
         </Link>
       </div>
 
-      {/* شريط التنقل الموحد */}
+      {/* شريط التنقل الموحد + مبدل مساحة النمو والأدوات */}
       <GoalsSubNav />
+      <GrowthWorkspaceNav activeDomain={domainFilter} />
 
       {/* التبويبات المفلترة حسب المجال */}
       {(() => {
@@ -213,19 +215,19 @@ export default function SmartToolsHubPage() {
                 </button>
               ))}
             </div>
-            <div className="flex items-center justify-between text-[11px] px-1">
-              <Link href="/goals/copilot" className="text-[#9A9A9A] hover:text-[#C4FF00] font-bold">
-                ← العودة لخطة النمو
-              </Link>
-              {domainFilter && (
+            {domainFilter && (
+              <div className="flex items-center justify-between text-[11px] px-1">
+                <span className="text-[#9A9A9A] font-bold">
+                  معروض أدوات مجالك فقط لتركيز أعلى
+                </span>
                 <button
                   onClick={() => setDomainFilter(null)}
                   className="text-[#C4FF00] font-black hover:underline"
                 >
                   عرض كل الأدوات
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         );
       })()}

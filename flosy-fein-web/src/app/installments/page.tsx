@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { installmentApi } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { installmentApi, getUser } from "@/lib/api";
+import { toLocalDateString } from "@/lib/vanta";
 import { CalendarCheck, Plus, ArrowRight, Check, Trash2, Calendar, Smartphone } from "lucide-react";
 
 export default function InstallmentsPage() {
+  const router = useRouter();
   const [installments, setInstallments] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("upcoming");
   const [loading, setLoading] = useState(true);
@@ -21,7 +24,11 @@ export default function InstallmentsPage() {
 
   const loadInstallments = async () => {
     try {
-      setStartDate(new Date().toISOString().split("T")[0]);
+      if (!getUser()) {
+        router.push("/auth/login");
+        return;
+      }
+      setStartDate(toLocalDateString());
       const data = await installmentApi.getAll();
       setInstallments(data || []);
     } catch (err) {
@@ -37,6 +44,9 @@ export default function InstallmentsPage() {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get("action") === "add") setShowAddModal(true);
     }
+    const handleQuickOpen = () => setShowAddModal(true);
+    window.addEventListener("vanta:open-add-installment", handleQuickOpen);
+    return () => window.removeEventListener("vanta:open-add-installment", handleQuickOpen);
   }, []);
 
   const handleAddInstallment = async (e: React.FormEvent) => {
@@ -84,6 +94,7 @@ export default function InstallmentsPage() {
   let totalInstallmentsAmount = 0;
   let paidTotal = 0;
   let remainingTotal = 0;
+  const tabCounts: Record<string, number> = { upcoming: 0, overdue: 0, paid: 0 };
 
   installments.forEach((inst) => {
     inst.payments?.forEach((p: any) => {
@@ -91,8 +102,18 @@ export default function InstallmentsPage() {
       totalInstallmentsAmount += amt;
       if (p.status === "paid") paidTotal += amt;
       else remainingTotal += amt;
+      if (tabCounts[p.status] !== undefined) {
+        tabCounts[p.status]++;
+      }
     });
   });
+
+  const visibleInstallments = installments
+    .map((inst) => ({
+      ...inst,
+      filteredPayments: inst.payments?.filter((p: any) => p.status === statusFilter) || [],
+    }))
+    .filter((inst) => inst.filteredPayments.length > 0);
 
   return (
     <div className="flex-1 flex flex-col bg-[#050505] text-white min-h-screen pb-28 px-4 pt-5 space-y-4 select-none">
@@ -145,9 +166,9 @@ export default function InstallmentsPage() {
 
       <div className="grid grid-cols-3 gap-2">
         {[
-          { key: "upcoming", label: "القادمة" },
-          { key: "overdue", label: "المتأخرة" },
-          { key: "paid", label: "المدفوعة" },
+          { key: "upcoming", label: `القادمة (${tabCounts.upcoming})` },
+          { key: "overdue", label: `المتأخرة (${tabCounts.overdue})` },
+          { key: "paid", label: `المدفوعة (${tabCounts.paid})` },
         ].map((t) => {
           const active = statusFilter === t.key;
           return (
@@ -178,10 +199,23 @@ export default function InstallmentsPage() {
               + تسجيل أول قسط
             </button>
           </div>
+        ) : visibleInstallments.length === 0 ? (
+          <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-8 text-center space-y-2">
+            <CalendarCheck className="w-8 h-8 mx-auto text-[#C4FF00]" />
+            <h4 className="text-sm font-black text-white">
+              {statusFilter === "overdue"
+                ? "ممتاز! مفيش أقساط متأخرة 🎉"
+                : statusFilter === "paid"
+                  ? "لسه مفيش دفعات مسجلة كمدفوعة"
+                  : "مفيش أقساط قادمة حالياً"}
+            </h4>
+            <p className="text-xs text-[#9A9A9A]">
+              اضغط على تبويب آخر بالأسفل أو أضف قسط جديد.
+            </p>
+          </div>
         ) : (
-          installments.map((inst) => {
-            const filteredPayments = inst.payments?.filter((p: any) => p.status === statusFilter);
-            if (!filteredPayments || filteredPayments.length === 0) return null;
+          visibleInstallments.map((inst) => {
+            const filteredPayments = inst.filteredPayments;
 
             return (
               <div key={inst.id} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">

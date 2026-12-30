@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { copilotApi, getUser } from "@/lib/api";
 import GoalsSubNav from "@/components/GoalsSubNav";
+import GrowthWorkspaceNav from "@/components/GrowthWorkspaceNav";
 import {
   Bot,
   Plus,
@@ -48,6 +49,7 @@ export default function GrowthCopilotPage() {
   const [syncing, setSyncing] = useState(false);
   const [manualInput, setManualInput] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
+  const [campaignView, setCampaignView] = useState<"action" | "insights" | "tools">("action");
   const [toast, setToast] = useState("");
 
   // نموذج إنشاء حملة
@@ -208,8 +210,9 @@ export default function GrowthCopilotPage() {
         </button>
       </div>
 
-      {/* شريط التنقل الموحد */}
+      {/* شريط التنقل الموحد + مبدل مساحة النمو والأدوات */}
       <GoalsSubNav />
+      <GrowthWorkspaceNav activeDomain={detail?.campaign?.domain || null} />
 
       {/* نموذج إنشاء خطة موحدة (مع دعم حتى 3 منافسين) */}
       {showNewForm && (
@@ -373,7 +376,31 @@ export default function GrowthCopilotPage() {
 
           {detail && (
             <div className="space-y-4">
-              {/* 1. عداد التارجت الحي والوتيرة */}
+              {/* تبويبات داخلية لمنع تكدس المعلومات في شاشة واحدة */}
+              <div className="grid grid-cols-3 gap-1.5 bg-[#141414] p-1 rounded-2xl border border-[#2A2A2A]">
+                {[
+                  { id: "action", label: "١. التقدم والقرار" },
+                  { id: "insights", label: "٢. التحليل والرادار" },
+                  { id: "tools", label: "٣. أدوات مجالك" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCampaignView(tab.id as any)}
+                    className={`py-2 rounded-xl text-[11px] font-black transition-all ${
+                      campaignView === tab.id
+                        ? "bg-[#C4FF00] text-[#050505]"
+                        : "text-[#9A9A9A] hover:text-white"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* 1. عداد التارجت الحي والوتيرة (يظهر في التبويب الأول) */}
+              {campaignView === "action" && (
+              <>
               <div className="bg-[#141414] border border-[#2E2E2E] rounded-3xl p-5 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -441,33 +468,6 @@ export default function GrowthCopilotPage() {
                     <strong className="text-[#C4FF00] font-display">{detail.pace.required_daily_rate} / يوم</strong>
                   </div>
                 </div>
-
-                {/* رسم بياني للنمو اليومي من الـ Snapshots */}
-                {snapshots.length > 0 && (
-                  <div className="pt-2 border-t border-[#242424]">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-[#9A9A9A] mb-2">
-                      <span className="flex items-center gap-1 text-white">
-                        <TrendingUp className="w-3.5 h-3.5 text-[#C4FF00]" />
-                        تطور الأرقام اليومي
-                      </span>
-                      <span className="font-display">{snapshots.length} تسجيل</span>
-                    </div>
-                    <div className="flex items-end gap-1.5 h-16 bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                      {snapshots.slice(-14).map((s: any, idx: number) => {
-                        const hPct = Math.max(15, Math.round((Number(s.metric_value || 0) / maxSnapVal) * 100));
-                        return (
-                          <div key={idx} className="flex-1 flex flex-col items-center justify-end h-full">
-                            <div
-                              title={`${s.snapshot_date}: ${s.metric_value}`}
-                              className="w-full rounded-t bg-[#C4FF00]"
-                              style={{ height: `${hPct}%` }}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
 
                 <div className="flex gap-2 pt-1">
                   <input
@@ -560,6 +560,38 @@ export default function GrowthCopilotPage() {
                   )}
                 </div>
               )}
+              </>
+              )}
+
+              {/* تبويب 2: التحليل، التطور اليومي، المنافسين، والميزانية */}
+              {campaignView === "insights" && (
+              <>
+              {/* الرسم البياني لتطور الأرقام اليومي */}
+              {snapshots.length > 0 && (
+                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-black text-white">
+                    <span className="flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-[#C4FF00]" />
+                      تطور الأرقام اليومي
+                    </span>
+                    <span className="text-[10px] text-[#9A9A9A] font-display">{snapshots.length} تسجيل</span>
+                  </div>
+                  <div className="flex items-end gap-1.5 h-20 bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5">
+                    {snapshots.slice(-14).map((s: any, idx: number) => {
+                      const hPct = Math.max(15, Math.round((Number(s.metric_value || 0) / maxSnapVal) * 100));
+                      return (
+                        <div key={idx} className="flex-1 flex flex-col items-center justify-end h-full">
+                          <div
+                            title={`${s.snapshot_date}: ${s.metric_value}`}
+                            className="w-full rounded-t bg-[#C4FF00]"
+                            style={{ height: `${hPct}%` }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* 4. بصمة القناة (Topic DNA & Length Matrix) */}
               {detail.insights?.dna && (
@@ -642,26 +674,37 @@ export default function GrowthCopilotPage() {
                 </div>
               )}
 
-              {/* 7. أدوات مجالك المباشرة (تسليم ذكي حسب المجال) */}
+              {snapshots.length === 0 && !detail.insights?.dna && !(detail.insights?.competitor_gaps?.length > 0) && !detail.insights?.budget_sync && (
+                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-6 text-center space-y-2">
+                  <p className="text-xs font-black text-white">اضغط مزامنة (🔄) لتجميع أول بيانات تحليلية</p>
+                  <p className="text-[11px] text-[#9A9A9A]">كل تحديث يومي يبني الرسم البياني وبصمة النجاح الخاصة بك.</p>
+                </div>
+              )}
+              </>
+              )}
+
+              {/* 7. تبويب 3: أدوات مجالك المباشرة (تسليم ذكي حسب المجال) */}
+              {campaignView === "tools" && (
+              <>
               {detail.campaign?.domain === "content" && (
-                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
+                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-3">
                   <p className="text-xs font-black text-white">🎬 أدوات صانع المحتوى المرتبطة بالخطة</p>
                   <div className="grid grid-cols-3 gap-2">
                     <Link
                       href="/goals/studio?tab=research&domain=content"
-                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
+                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
                     >
                       أفكار الترند ⚡
                     </Link>
                     <Link
                       href="/goals/studio?tab=channel&domain=content"
-                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
+                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
                     >
                       فحص قناة 📊
                     </Link>
                     <Link
                       href="/goals/studio?tab=scorer&domain=content"
-                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-[#C4FF00]"
+                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-[#C4FF00]"
                     >
                       مقياس CTR 🎯
                     </Link>
@@ -672,7 +715,7 @@ export default function GrowthCopilotPage() {
               {detail.campaign?.domain === "study" && (
                 <Link
                   href="/goals/studio?tab=study&domain=study"
-                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-4 text-center space-y-1 transition-colors"
+                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-5 text-center space-y-1.5 transition-colors"
                 >
                   <p className="text-xs font-black text-[#C4FF00]">📚 افتح ملخص فيديوهات المذاكرة + جدول المراجعة (3/7/21)</p>
                   <p className="text-[11px] text-[#9A9A9A]">لخّص أي محاضرة وحوّلها لمهام مراجعة تلقائية</p>
@@ -682,11 +725,23 @@ export default function GrowthCopilotPage() {
               {(detail.campaign?.domain === "business" || detail.campaign?.domain === "finance") && (
                 <Link
                   href="/expenses"
-                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-4 text-center space-y-1 transition-colors"
+                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-5 text-center space-y-1.5 transition-colors"
                 >
                   <p className="text-xs font-black text-[#C4FF00]">💰 إدارة مصاريف وميزانية الحملة</p>
                   <p className="text-[11px] text-[#9A9A9A]">أي مصروف تسجله في فترة الحملة بيتحسب هنا أوتوماتيك</p>
                 </Link>
+              )}
+
+              {detail.campaign?.domain === "coding" && (
+                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-5 text-center space-y-2">
+                  <p className="text-xs font-black text-[#C4FF00]">💻 متابعة البرمجة و GitHub</p>
+                  <p className="text-[11px] text-[#9A9A9A]">يتم سحب تقدم المستودعات والـ Commits يومياً مع كل مزامنة.</p>
+                  <Link href="/goals" className="inline-block mt-1 text-xs font-black text-white underline">
+                    ارجع لمهام اليوم للتنفيذ
+                  </Link>
+                </div>
+              )}
+              </>
               )}
             </div>
           )}

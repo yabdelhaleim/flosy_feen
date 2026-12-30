@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { expenseApi } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { expenseApi, getUser } from "@/lib/api";
+import { toLocalDateString } from "@/lib/vanta";
 import {
   ArrowRight,
   Plus,
@@ -16,6 +18,7 @@ import {
   HeartPulse,
   Gamepad2,
   Trash2,
+  MoreHorizontal,
 } from "lucide-react";
 
 const CATEGORIES = [
@@ -27,9 +30,11 @@ const CATEGORIES = [
   { id: "bills", label: "فواتير", icon: Receipt, text: "text-amber-400" },
   { id: "housing", label: "سكن", icon: Home, text: "text-emerald-400" },
   { id: "health", label: "صحة", icon: HeartPulse, text: "text-red-400" },
+  { id: "other", label: "أخرى", icon: MoreHorizontal, text: "text-[#9A9A9A]" },
 ];
 
 export default function ExpensesPage() {
+  const router = useRouter();
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [expenses, setExpenses] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -51,7 +56,11 @@ export default function ExpensesPage() {
 
   const loadExpenses = async () => {
     try {
-      setDate(new Date().toISOString().split("T")[0]);
+      if (!getUser()) {
+        router.push("/auth/login");
+        return;
+      }
+      setDate(toLocalDateString());
       const data = await expenseApi.getAll();
       setExpenses(data?.expenses || []);
       setTotal(data?.total || 0);
@@ -66,12 +75,21 @@ export default function ExpensesPage() {
     loadExpenses();
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get("action") === "add") setShowAddForm(true);
+      if (urlParams.get("action") === "add") {
+        setTab("write");
+        setShowAddForm(true);
+      }
       if (urlParams.get("action") === "voice") {
         setShowAddForm(true);
         setTab("voice");
       }
     }
+    const handleQuickOpen = () => {
+      setTab("write");
+      setShowAddForm(true);
+    };
+    window.addEventListener("vanta:open-add-expense", handleQuickOpen);
+    return () => window.removeEventListener("vanta:open-add-expense", handleQuickOpen);
   }, []);
 
   const handleAddExpense = async (e: React.FormEvent) => {
@@ -212,6 +230,10 @@ export default function ExpensesPage() {
   const filteredExpenses = expenses.filter((exp) =>
     selectedFilter === "all" ? true : exp.category === selectedFilter
   );
+  const filteredTotal = filteredExpenses.reduce(
+    (sum, exp) => sum + (parseFloat(exp.amount) || 0),
+    0
+  );
 
   return (
     <div className="flex-1 flex flex-col bg-[#050505] text-white min-h-screen pb-28 px-4 pt-5 space-y-4 select-none">
@@ -261,13 +283,22 @@ export default function ExpensesPage() {
 
       <div className="bg-[#141414] border border-[#2E2E2E] rounded-3xl p-5 flex items-center justify-between shadow-xl">
         <div>
-          <span className="text-xs font-bold text-[#9A9A9A] block">إجمالي المصروفات</span>
+          <span className="text-xs font-bold text-[#9A9A9A] block">
+            {selectedFilter === "all"
+              ? "إجمالي مصروفات الشهر"
+              : `مصروفات (${CATEGORIES.find((c) => c.id === selectedFilter)?.label})`}
+          </span>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-3xl font-black text-white font-display">
-              {(total || 0).toLocaleString("en-US")}
+              {(selectedFilter === "all" ? total || 0 : filteredTotal).toLocaleString("en-US")}
             </span>
             <span className="text-sm font-black text-[#C4FF00]">ج.م</span>
           </div>
+          {selectedFilter !== "all" && (
+            <p className="text-[10px] text-[#777777] font-bold mt-1">
+              من إجمالي {(total || 0).toLocaleString("en-US")} ج.م
+            </p>
+          )}
         </div>
 
         <button
@@ -451,6 +482,17 @@ export default function ExpensesPage() {
                     <option value="health">صحة</option>
                     <option value="other">أخرى</option>
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#9A9A9A] mb-1">التاريخ</label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="clean-input w-full px-3.5 py-2.5 text-xs font-bold"
+                  />
                 </div>
 
                 <div className="flex gap-2 pt-2">

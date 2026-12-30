@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goalApi, copilotApi, getUser } from "@/lib/api";
+import { getDomainMeta, toLocalDateString } from "@/lib/vanta";
 import GoalsSubNav from "@/components/GoalsSubNav";
 import {
   Flame,
@@ -20,6 +21,7 @@ import {
   ChevronLeft,
   Target,
   Sparkles,
+  User,
 } from "lucide-react";
 
 export default function GoalsDashboardPage() {
@@ -31,6 +33,7 @@ export default function GoalsDashboardPage() {
   const [lowEnergyMode, setLowEnergyMode] = useState(false);
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(300);
+  const [rebalancingAll, setRebalancingAll] = useState(false);
   const [toast, setToast] = useState("");
 
   const showToast = (msg: string) => {
@@ -119,6 +122,22 @@ export default function GoalsDashboardPage() {
     }
   };
 
+  const handleRebalanceAllOverdue = async (goalIds: number[]) => {
+    if (goalIds.length === 0) return;
+    setRebalancingAll(true);
+    try {
+      for (const gid of goalIds) {
+        await goalApi.rebalance(gid);
+      }
+      showToast("تم إعادة توزيع كل المهام الفائتة بذكاء بدون ضغط 🔄");
+      await loadGoals();
+    } catch {
+      showToast("حدث خطأ أثناء إعادة التوزيع");
+    } finally {
+      setRebalancingAll(false);
+    }
+  };
+
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
     const s = secs % 60;
@@ -140,6 +159,17 @@ export default function GoalsDashboardPage() {
   const goals = data?.goals || [];
   const todayTasks = data?.today_tasks || [];
   const patterns = data?.patterns;
+  const todayStr = toLocalDateString();
+  const overdueGoalIds: number[] = Array.from(
+    new Set(
+      todayTasks
+        .filter((t: any) => t.scheduled_date && t.scheduled_date < todayStr && t.goal_id)
+        .map((t: any) => Number(t.goal_id))
+    )
+  );
+  const overdueCount = todayTasks.filter(
+    (t: any) => t.scheduled_date && t.scheduled_date < todayStr
+  ).length;
 
   const displayedTasks =
     lowEnergyMode && stats.low_energy_task ? [stats.low_energy_task] : todayTasks;
@@ -165,13 +195,22 @@ export default function GoalsDashboardPage() {
           </h1>
         </div>
 
-        <Link
-          href="/goals/new"
-          className="bg-[#C4FF00] text-[#050505] px-3.5 py-2.5 rounded-2xl font-black text-xs flex items-center gap-1.5 shadow-[0_0_18px_rgba(196,255,0,0.25)] active:scale-95 transition-transform"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>هدف جديد</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/profile"
+            className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-[#C4FF00] hover:border-[#C4FF00]"
+            title="حسابي"
+          >
+            <User className="w-4 h-4" />
+          </Link>
+          <Link
+            href="/goals/new"
+            className="bg-[#C4FF00] text-[#050505] px-3.5 py-2.5 rounded-2xl font-black text-xs flex items-center gap-1.5 shadow-[0_0_18px_rgba(196,255,0,0.25)] active:scale-95 transition-transform"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>هدف جديد</span>
+          </Link>
+        </div>
       </div>
 
       {/* 2. شريط التنقل الموحد لقسم الأهداف (واضح ومرتب بدون زحمة) */}
@@ -274,6 +313,27 @@ export default function GoalsDashboardPage() {
                 </Link>
               )}
 
+              {overdueCount > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-amber-200">
+                      عندك {overdueCount} مهام متأخرة من أيام فاتت
+                    </p>
+                    <p className="text-[10px] text-[#9A9A9A] mt-0.5">
+                      اضغط عشان المساعد يعيد توزيعها على الأيام القادمة بدون تراكم
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleRebalanceAllOverdue(overdueGoalIds)}
+                    disabled={rebalancingAll}
+                    className="px-3 py-2 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black shrink-0 flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${rebalancingAll ? "animate-spin" : ""}`} />
+                    <span>توزيع ذكي</span>
+                  </button>
+                </div>
+              )}
+
               <button
                 onClick={() => setLowEnergyMode(!lowEnergyMode)}
                 className={`w-full p-3 rounded-2xl border flex items-center justify-between transition-all ${
@@ -306,6 +366,8 @@ export default function GoalsDashboardPage() {
               ) : (
                 displayedTasks.map((task: any) => {
                   const isTimerRunning = activeTimerTaskId === task.id;
+                  const domainMeta = getDomainMeta(task.goal?.domain);
+                  const isOverdue = Boolean(task.scheduled_date && task.scheduled_date < todayStr);
                   return (
                     <div
                       key={task.id}
@@ -315,7 +377,15 @@ export default function GoalsDashboardPage() {
                     >
                       <div>
                         <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                          <span className="text-[#C4FF00]">{task.goal?.title || "هدف"}</span>
+                          <span className="text-[#C4FF00] flex items-center gap-1">
+                            <span>{domainMeta.icon}</span>
+                            <span>{task.goal?.title || "هدف"}</span>
+                            {isOverdue && (
+                              <span className="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-full">
+                                متأخرة
+                              </span>
+                            )}
+                          </span>
                           <span className="text-[#9A9A9A] font-display">
                             {task.duration_minutes} د · +{task.xp_earned} XP
                           </span>
@@ -429,12 +499,14 @@ export default function GoalsDashboardPage() {
               const total = g.tasks_count || 1;
               const done = g.completed_tasks_count || 0;
               const pct = Math.round((done / total) * 100);
+              const gDomain = getDomainMeta(g.domain);
               return (
                 <div key={g.id} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <Link href={`/goals/${g.id}`} className="flex-1">
-                      <h3 className="text-sm font-black text-white hover:text-[#C4FF00] transition-colors">
-                        {g.title}
+                      <h3 className="text-sm font-black text-white hover:text-[#C4FF00] transition-colors flex items-center gap-1.5">
+                        <span>{gDomain.icon}</span>
+                        <span>{g.title}</span>
                       </h3>
                       <p className="text-[11px] text-[#9A9A9A] mt-0.5 font-semibold">
                         الموعد: {g.deadline} · {done} من {total} خطوة

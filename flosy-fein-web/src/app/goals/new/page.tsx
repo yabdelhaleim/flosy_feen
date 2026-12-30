@@ -4,21 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goalApi, copilotApi, getUser } from "@/lib/api";
-import { ArrowRight, Sparkles, Sliders, Wallet, Bot } from "lucide-react";
-
-const PLAYBOOKS = [
-  { id: "coding", name: "برمجة وتطوير", icon: "💻" },
-  { id: "content", name: "صناعة محتوى", icon: "🎬" },
-  { id: "business", name: "بيزنس ومشاريع", icon: "💼" },
-  { id: "study", name: "مذاكرة وكورسات", icon: "📚" },
-  { id: "fitness", name: "رياضة وصحة", icon: "🏋️" },
-  { id: "finance", name: "ادخار واستثمار", icon: "💰" },
-];
+import { DOMAIN_LIST, getDomainMeta, toLocalDateString } from "@/lib/vanta";
+import { ArrowRight, Sparkles, Sliders, Wallet, Bot, CheckCircle2 } from "lucide-react";
 
 export default function NewGoalPage() {
   const router = useRouter();
   const [title, setTitle] = useState("");
-  const [domain, setDomain] = useState("coding");
+  const [domain, setDomain] = useState<string>("content");
   const [totalHours, setTotalHours] = useState(20);
   const [dailyMinutes, setDailyMinutes] = useState(45);
   const [targetAmount, setTargetAmount] = useState("");
@@ -28,40 +20,31 @@ export default function NewGoalPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const copilotDomains = ["content", "coding", "business", "study", "finance"];
-  const supportsCopilot = copilotDomains.includes(domain);
-
-  const objectiveForDomain = (d: string) => {
-    if (d === "content") return "subscribers";
-    if (d === "coding") return "commits";
-    if (d === "business") return "revenue";
-    if (d === "study") return "lessons";
-    return "savings";
-  };
-
-  const sourceHintForDomain = (d: string) => {
-    if (d === "content") return "@handle أو رابط قناة اليوتيوب";
-    if (d === "coding") return "اسم المستخدم على GitHub";
-    if (d === "business") return "اسم المشروع أو المتجر";
-    if (d === "study") return "اسم الكورس أو المادة";
-    return "اسم خطة الادخار";
-  };
-
   useEffect(() => {
     if (!getUser()) router.push("/auth/login");
   }, [router]);
 
-  // محاكي "ماذا لو؟" (What-If Simulator)
+  const domainMeta = getDomainMeta(domain);
+
+  const handleSelectDomain = (newDomainId: string) => {
+    setDomain(newDomainId);
+    const meta = getDomainMeta(newDomainId);
+    if (meta.defaultGain) {
+      setTargetGain(meta.defaultGain);
+    }
+  };
+
+  // محاكي "ماذا لو؟" (What-If Simulator) بالتاريخ المحلي الصحيح
   const totalMinutes = totalHours * 60;
   const daysNeeded = Math.max(1, Math.ceil(totalMinutes / dailyMinutes));
   const simulatedDeadline = new Date();
   simulatedDeadline.setDate(simulatedDeadline.getDate() + daysNeeded - 1);
-  const deadlineStr = simulatedDeadline.toISOString().split("T")[0];
+  const deadlineStr = toLocalDateString(simulatedDeadline);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setError("اكتب اسم الهدف أولاً");
+      setError("اكتب اسم الهدف أولاً أو اضغط على المقترح السريع");
       return;
     }
     setSaving(true);
@@ -72,22 +55,23 @@ export default function NewGoalPage() {
         domain,
         total_hours: totalHours,
         daily_minutes: dailyMinutes,
+        start_date: toLocalDateString(),
         deadline: deadlineStr,
         target_amount: targetAmount ? parseFloat(targetAmount) : null,
       });
 
-      if (supportsCopilot && enableCopilot) {
+      if (domainMeta.supportsCopilot && enableCopilot) {
         try {
           await copilotApi.createCampaign({
             title: title.trim(),
             domain,
-            objective: objectiveForDomain(domain),
+            objective: domainMeta.defaultObjective || "savings",
             source_identifier: sourceIdentifier.trim() || undefined,
             target_gain: Math.max(1, parseInt(targetGain, 10) || 100),
-            duration_days: daysNeeded,
+            duration_days: Math.max(7, daysNeeded),
           });
         } catch {
-          // الهدف اتعمل بنجاح؛ لو مدير النمو احتاج بيانات إضافية يقدر يكملها من التبويب الثاني
+          // الهدف اتعمل بنجاح؛ يمكن استكمال إعدادات الحملة لاحقاً من مدير النمو
         }
       }
 
@@ -100,20 +84,20 @@ export default function NewGoalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white pb-28 px-4 pt-6 select-none">
+    <div className="min-h-screen bg-[#050505] text-white pb-28 px-4 pt-5 select-none">
       {/* الهيدر */}
-      <div className="flex items-center gap-3 mb-6">
+      <div className="flex items-center gap-3 mb-5">
         <Link
           href="/goals"
-          className="w-10 h-10 rounded-xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white hover:border-[#C4FF00]"
+          className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white hover:border-[#C4FF00]"
         >
           <ArrowRight className="w-5 h-5" />
         </Link>
         <div>
           <p className="text-[10px] font-bold tracking-[0.2em] text-[#C4FF00] uppercase">
-            REVERSE ENGINEERING
+            SMART GOAL WIZARD
           </p>
-          <h1 className="text-xl font-black">إنشاء هدف ذكي ⚡</h1>
+          <h1 className="text-xl font-black">ابدأ هدف ذكي في 30 ثانية ⚡</h1>
         </div>
       </div>
 
@@ -123,72 +107,70 @@ export default function NewGoalPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        {/* 1. اسم الهدف */}
-        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4">
-          <label className="block text-xs font-bold text-[#888888] mb-2">
-            اسم الهدف
-          </label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="مثال: إطلاق متجر إلكتروني / تعلم Next.js"
-            className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-4 py-3 text-sm font-bold text-white outline-none"
-          />
-        </div>
-
-        {/* 2. قوالب المجال */}
-        <div>
-          <label className="block text-xs font-bold text-[#888888] mb-2.5">
-            اختر قالب المجال (Domain Playbook)
-          </label>
-          <div className="grid grid-cols-2 gap-2.5">
-            {PLAYBOOKS.map((pb) => {
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* 1. اختر مجالك أولاً ليضبط المساعد كل شيء تلقائياً */}
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-black text-white">١. اختر مجالك (يجهز الأدوات والخطة)</label>
+            <span className="text-[10px] font-bold text-[#C4FF00]">{domainMeta.icon} {domainMeta.shortLabel}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {DOMAIN_LIST.map((pb) => {
               const active = domain === pb.id;
               return (
                 <button
                   type="button"
                   key={pb.id}
-                  onClick={() => setDomain(pb.id)}
-                  className={`p-3 rounded-2xl border text-right flex items-center gap-2.5 transition-all ${
+                  onClick={() => handleSelectDomain(pb.id)}
+                  className={`p-3 rounded-2xl border text-right flex items-center gap-2 transition-all ${
                     active
-                      ? "bg-[#C4FF00]/10 border-[#C4FF00] text-white"
-                      : "bg-[#141414] border-[#2A2A2A] text-[#888888] hover:text-white"
+                      ? "bg-[#C4FF00]/12 border-[#C4FF00] text-white"
+                      : "bg-[#0B0B0B] border-[#242424] text-[#9A9A9A] hover:text-white"
                   }`}
                 >
-                  <span className="text-xl">{pb.icon}</span>
-                  <span className="text-xs font-black">{pb.name}</span>
+                  <span className="text-lg">{pb.icon}</span>
+                  <span className="text-xs font-black">{pb.label}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {domain === "content" && (
-          <Link
-            href="/goals/studio"
-            className="block bg-[#141414] border border-[#C4FF00]/45 rounded-2xl p-3.5 text-xs font-bold text-white hover:border-[#C4FF00] transition-colors"
+        {/* 2. اسم الهدف + مقترح سريع بضغطة واحدة */}
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+          <label className="block text-xs font-black text-white">
+            ٢. اسم الهدف
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={`مثال: ${domainMeta.presetTitle}`}
+            className="clean-input w-full px-4 py-3 text-sm font-bold"
+          />
+          <button
+            type="button"
+            onClick={() => setTitle(domainMeta.presetTitle)}
+            className="text-[11px] font-bold text-[#C4FF00] bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] px-3 py-1.5 rounded-full inline-flex items-center gap-1"
           >
-            🎬 عايز أفكار جاهزة من أرقام يوتيوب والترند الأول؟{" "}
-            <span className="text-[#C4FF00] underline font-black">افتح استوديو المحتوى الذكي</span>
-          </Link>
-        )}
+            <span>✨ استخدم مثالاً جاهزاً: {domainMeta.presetTitle}</span>
+          </button>
+        </div>
 
         {/* 3. محاكي "ماذا لو؟" */}
-        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4 space-y-4">
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sliders className="w-4 h-4 text-[#C4FF00]" />
-              <span className="text-xs font-black text-white">محاكي "ماذا لو؟"</span>
+              <span className="text-xs font-black text-white">٣. وقتك اليومي وموعد الوصول</span>
             </div>
-            <span className="text-[10px] font-bold text-[#C4FF00] uppercase">WHAT-IF SIMULATOR</span>
+            <span className="text-[10px] font-bold text-[#C4FF00] font-display">{daysNeeded} يوم</span>
           </div>
 
           <div>
-            <div className="flex justify-between text-xs font-bold mb-1.5">
-              <span className="text-[#888888]">إجمالي الساعات المطلوبة للهدف</span>
-              <span className="text-white">{totalHours} ساعة</span>
+            <div className="flex justify-between text-xs font-bold mb-1">
+              <span className="text-[#9A9A9A]">إجمالي الساعات للهدف</span>
+              <span className="text-white font-display">{totalHours} ساعة</span>
             </div>
             <input
               type="range"
@@ -201,9 +183,9 @@ export default function NewGoalPage() {
           </div>
 
           <div>
-            <div className="flex justify-between text-xs font-bold mb-1.5">
-              <span className="text-[#888888]">وقتك اليومي للهدف</span>
-              <span className="text-[#C4FF00]">{dailyMinutes} دقيقة / يوم</span>
+            <div className="flex justify-between text-xs font-bold mb-1">
+              <span className="text-[#9A9A9A]">التزامك اليومي</span>
+              <span className="text-[#C4FF00] font-display">{dailyMinutes} دقيقة / يوم</span>
             </div>
             <input
               type="range"
@@ -216,27 +198,26 @@ export default function NewGoalPage() {
             />
           </div>
 
-          <div className="bg-[#050505] border border-[#2A2A2A] rounded-xl p-3.5 flex items-center justify-between">
+          <div className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-bold text-[#888888]">موعد الوصول المتوقع</p>
-              <p className="text-base font-black text-white mt-0.5">{deadlineStr}</p>
+              <p className="text-[10px] font-bold text-[#9A9A9A]">الموعد المتوقع للانتهاء</p>
+              <p className="text-sm font-black text-white font-display mt-0.5">{deadlineStr}</p>
             </div>
-            <div className="text-left">
-              <p className="text-[10px] font-bold text-[#888888]">المدة</p>
-              <p className="text-base font-black text-[#C4FF00] mt-0.5">{daysNeeded} يوم</p>
-            </div>
+            <span className="text-[11px] font-black text-[#C4FF00]">
+              خطوات يومية تلقائية ✅
+            </span>
           </div>
         </div>
 
         {/* 4. تفعيل مدير النمو مع الهدف تلقائياً */}
-        {supportsCopilot && (
-          <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-2xl p-4 space-y-3">
+        {domainMeta.supportsCopilot && (
+          <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-[#C4FF00]" />
                 <div>
-                  <span className="text-xs font-black text-white block">ربط بمدير النمو الذكي</span>
-                  <span className="text-[10px] text-[#888888]">يتابع أرقامك ويقترح عليك خطوات تلقائياً</span>
+                  <span className="text-xs font-black text-white block">تشغيل مدير النمو الذكي مع الهدف</span>
+                  <span className="text-[10px] text-[#9A9A9A]">يتابع أرقامك ويقترح عليك أفكار مجالك</span>
                 </div>
               </div>
               <button
@@ -245,7 +226,7 @@ export default function NewGoalPage() {
                 className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all ${
                   enableCopilot
                     ? "bg-[#C4FF00] text-[#050505]"
-                    : "bg-[#1D1D1D] text-[#888888] border border-[#2A2A2A]"
+                    : "bg-[#0B0B0B] text-[#888888] border border-[#2A2A2A]"
                 }`}
               >
                 {enableCopilot ? "مفعّل ✓" : "تفعيل"}
@@ -258,8 +239,8 @@ export default function NewGoalPage() {
                   type="text"
                   value={sourceIdentifier}
                   onChange={(e) => setSourceIdentifier(e.target.value)}
-                  placeholder={sourceHintForDomain(domain)}
-                  className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none"
+                  placeholder={domainMeta.sourcePlaceholder || "مصدر التتبع (اختياري)"}
+                  className="clean-input w-full px-3.5 py-2.5 text-xs font-bold"
                 />
                 <input
                   type="number"
@@ -267,7 +248,7 @@ export default function NewGoalPage() {
                   value={targetGain}
                   onChange={(e) => setTargetGain(e.target.value)}
                   placeholder="الزيادة المستهدفة (مثال: 1000)"
-                  className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none"
+                  className="clean-input w-full px-3.5 py-2.5 text-xs font-black text-[#C4FF00]"
                 />
               </div>
             )}
@@ -275,29 +256,41 @@ export default function NewGoalPage() {
         )}
 
         {/* 5. ربط مالي اختياري */}
-        <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4">
+        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <Wallet className="w-4 h-4 text-[#C4FF00]" />
-            <label className="text-xs font-bold text-[#888888]">
-              ربط مالي اختياري (مبلغ مستهدف بالجنيه)
+            <label className="text-xs font-bold text-[#9A9A9A]">
+              مبلغ مالي مستهدف مرتبط بالهدف (اختياري — ج.م)
             </label>
           </div>
           <input
             type="number"
             value={targetAmount}
             onChange={(e) => setTargetAmount(e.target.value)}
-            placeholder="اختياري: مثلاً 15000"
-            className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-4 py-3 text-sm font-bold text-white outline-none"
+            placeholder="مثال: 15000 (لحساب خطة الادخار من مرتبك)"
+            className="clean-input w-full px-4 py-2.5 text-sm font-bold"
           />
+        </div>
+
+        {/* ملخص ما سيتم تجهيزه */}
+        <div className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 flex flex-wrap gap-3 justify-center text-[10px] font-bold text-[#9A9A9A]">
+          <span className="flex items-center gap-1 text-white">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#C4FF00]" /> تقسيم خطوات يومية
+          </span>
+          {domainMeta.supportsCopilot && enableCopilot && (
+            <span className="flex items-center gap-1 text-white">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#C4FF00]" /> فتح مدير النمو والأدوات
+            </span>
+          )}
         </div>
 
         <button
           type="submit"
           disabled={saving}
-          className="w-full bg-[#C4FF00] text-[#050505] py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(196,255,0,0.25)] active:scale-95 transition-transform"
+          className="btn-primary-orange w-full py-3.5 text-sm flex items-center justify-center gap-2"
         >
           <Sparkles className="w-4 h-4" />
-          <span>{saving ? "جاري التقسيم الذكي..." : "إنشاء وتقسيم الهدف تلقائياً 🚀"}</span>
+          <span>{saving ? "جاري تجهيز خطتك..." : "ابدأ الهدف والخطة الآن 🚀"}</span>
         </button>
       </form>
     </div>
