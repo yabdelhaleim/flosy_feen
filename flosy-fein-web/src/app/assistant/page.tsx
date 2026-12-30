@@ -281,15 +281,14 @@ export default function AssistantPage() {
       <AppBar
         title="المساعد الشخصي"
         action={
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleClearChat}
-              aria-label="محادثة جديدة"
-              title="محادثة جديدة"
-              className="w-[44px] h-[44px] flex items-center justify-center text-[#9A9A9A] hover:text-[#C4FF00]"
+              className="min-h-[36px] px-3 rounded-[999px] bg-[#141414] border border-[#C4FF00]/50 hover:border-[#C4FF00] text-[#C4FF00] text-[12px] font-bold flex items-center gap-1.5"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>شات جديد</span>
             </button>
             <Link
               href="/"

@@ -36,6 +36,7 @@ class GoalController extends Controller
             });
 
         $todayTasks = GoalTask::where('user_id', $userId)
+            ->whereHas('goal', fn ($q) => $q->where('status', 'active'))
             ->where('scheduled_date', '<=', Carbon::today()->toDateString())
             ->where('status', '!=', 'completed')
             ->with('goal:id,title,domain')

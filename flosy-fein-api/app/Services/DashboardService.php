@@ -240,6 +240,7 @@ class DashboardService
 
         // مهام النهاردة (نفس مصدر خطتي حرفياً)
         $todayTasksAll = GoalTask::where('user_id', $user->id)
+            ->whereHas('goal', fn ($q) => $q->where('status', 'active'))
             ->whereDate('scheduled_date', '<=', $todayStr)
             ->with('goal:id,title,domain')
             ->orderByRaw("CASE WHEN status = 'completed' THEN 1 ELSE 0 END ASC")

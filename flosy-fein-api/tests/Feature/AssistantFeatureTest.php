@@ -269,8 +269,8 @@ class AssistantFeatureTest extends TestCase
 
         $reply = $stratRes->json('data.reply');
         $this->assertStringContainsString('بدون كلام تيكنيكال', $reply);
-        $this->assertStringContainsString('Media Kit', $reply);
-        $this->assertStringContainsString('No-Code', $reply);
+        $this->assertStringContainsString('ملف تعريفي مختصر بأرقامك للرعايات', $reply);
+        $this->assertStringContainsString('بناء المشاريع بدون كود', $reply);
 
         // السؤال التكميلي: إيه اللي ناقص عندي عشان شركات البراندنج تمضي معايا؟
         $gapRes = $this->postJson('/api/assistant/chat', [
@@ -280,11 +280,29 @@ class AssistantFeatureTest extends TestCase
             ->assertJsonPath('data.intent', 'strategic_brand_niche');
         $this->assertStringContainsString('اللي ناقصك', $gapRes->json('data.reply'));
 
+        // إنشاء هدف أول ثم هدف ثانٍ: الهدف الأول يُؤرشف ومهامه لا تظهر في مهمة النهاردة
+        $this->postJson('/api/goals', [
+            'title' => 'هدف قديم',
+            'domain' => 'coding',
+            'total_hours' => 5,
+            'daily_minutes' => 30,
+            'start_date' => Carbon::today()->toDateString(),
+            'deadline' => Carbon::today()->addDays(4)->toDateString(),
+        ])->assertStatus(201);
+
         // الموافقة على تحويل خطة الجاهزية إلى خطتي
         $this->postJson('/api/assistant/execute', [
             'type' => 'create_goal',
             'payload' => $stratRes->json('data.permission_action.payload'),
         ])->assertStatus(200)->assertJsonPath('data.redirect_href', '/plan');
+
+        $this->getJson('/api/summary')
+            ->assertStatus(200)
+            ->assertJsonPath('data.today_tasks.total', 1);
+
+        // مسح سجل المحادثة عبر DELETE /api/assistant/history
+        $this->deleteJson('/api/assistant/history')->assertStatus(200);
+        $this->assertCount(0, $this->getJson('/api/assistant/history')->json('data'));
     }
 
     public function test_word_numbers_multi_intent_time_resolver_burn_rate_recurring_and_mutations(): void
