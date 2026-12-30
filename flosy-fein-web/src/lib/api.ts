@@ -396,6 +396,10 @@ export const assistantApi = {
     const res = await request("/assistant/history");
     return res.data;
   },
+  clearHistory: async () => {
+    const res = await request("/assistant/history", { method: "DELETE" });
+    return res;
+  },
   chat: async (message: string, context?: Record<string, any>) => {
     const res = await request("/assistant/chat", {
       method: "POST",

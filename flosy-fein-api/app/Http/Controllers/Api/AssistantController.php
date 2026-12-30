@@ -23,6 +23,16 @@ class AssistantController extends Controller
         ]);
     }
 
+    public function clearHistory(Request $request)
+    {
+        AssistantMessage::where('user_id', $request->user()->id)->delete();
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'تم بدء محادثة جديدة',
+        ]);
+    }
+
     public function chat(Request $request)
     {
         $validated = $request->validate([

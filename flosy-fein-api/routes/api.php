@@ -83,6 +83,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Smart Personal Assistant (Account-Aware + Self-Learning + Conversational Plan Builder)
     Route::prefix('assistant')->middleware('throttle:40,1')->group(function () {
         Route::get('/history', [AssistantController::class, 'history']);
+        Route::delete('/history', [AssistantController::class, 'clearHistory']);
         Route::post('/chat', [AssistantController::class, 'chat']);
         Route::post('/learn', [AssistantController::class, 'learn']);
         Route::post('/execute', [AssistantController::class, 'execute']);

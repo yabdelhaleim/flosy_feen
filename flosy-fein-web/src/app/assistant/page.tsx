@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { assistantApi, getUser, summaryApi } from "@/lib/api";
 import { formatMoney } from "@/lib/formatters";
 import { AppBar, Card, Chip, Toast } from "@/components/ui";
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronUp, Send, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronUp, RotateCcw, Send, Sparkles, X } from "lucide-react";
 
 interface ChatMessage {
   id: string;
@@ -202,6 +202,37 @@ export default function AssistantPage() {
     }
   };
 
+  const handleClearChat = async () => {
+    if (sending) return;
+    try {
+      await assistantApi.clearHistory();
+      setContext({});
+      setMessages([
+        {
+          id: "welcome",
+          role: "assistant",
+          text: "بدأنا محادثة جديدة! اسألني عن فلوسك أو قولي هدفك وأنا أجهزلك الخطة.",
+        },
+      ]);
+      showToast("تم بدء محادثة جديدة");
+    } catch {
+      showToast("تعذر مسح المحادثة");
+    }
+  };
+
+  const renderFormattedText = (text: string) => {
+    return text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return (
+          <strong key={idx} className="text-[#C4FF00] font-bold">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  };
+
   const handleGrantPermission = async (msg: ChatMessage) => {
     if (!msg.permissionAction || executingId) return;
     setExecutingId(msg.id);
@@ -250,13 +281,24 @@ export default function AssistantPage() {
       <AppBar
         title="المساعد الشخصي"
         action={
-          <Link
-            href="/"
-            aria-label="رجوع"
-            className="w-[44px] h-[44px] flex items-center justify-center text-[#9A9A9A] hover:text-[#FFFFFF]"
-          >
-            <ArrowRight className="w-5 h-5" />
-          </Link>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleClearChat}
+              aria-label="محادثة جديدة"
+              title="محادثة جديدة"
+              className="w-[44px] h-[44px] flex items-center justify-center text-[#9A9A9A] hover:text-[#C4FF00]"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <Link
+              href="/"
+              aria-label="رجوع"
+              className="w-[44px] h-[44px] flex items-center justify-center text-[#9A9A9A] hover:text-[#FFFFFF]"
+            >
+              <ArrowRight className="w-5 h-5" />
+            </Link>
+          </div>
         }
       />
 
@@ -324,7 +366,7 @@ export default function AssistantPage() {
                   </div>
                 )}
 
-                <p className="text-[14px] leading-[1.6] whitespace-pre-line">{msg.text}</p>
+                <p className="text-[14px] leading-[1.6] whitespace-pre-line">{renderFormattedText(msg.text)}</p>
 
                 {/* أزرار التعلّم النشط عند غموض الجملة */}
                 {msg.clarifyOptions && msg.clarifyOptions.length > 0 && (
