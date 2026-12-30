@@ -20,8 +20,11 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // للطلبات التابعة للـ API نفضل جلبها أونلاين دائماً
-  if (event.request.url.includes('/api/')) {
+  // عدم تخزين طلبات الـ API أو ملف version.json لضمان وصول التحديثات فوراً
+  if (
+    event.request.url.includes('/api/') ||
+    event.request.url.includes('/version.json')
+  ) {
     event.respondWith(fetch(event.request));
     return;
   }
