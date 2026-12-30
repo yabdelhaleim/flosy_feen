@@ -300,3 +300,62 @@ export const studioApi = {
     return res;
   },
 };
+
+// 🚀 Unified Growth Co-Pilot & Study Summarizer API
+export const copilotApi = {
+  getCampaigns: async () => {
+    const res = await request("/copilot");
+    return res.data;
+  },
+  createCampaign: async (data: {
+    title: string;
+    domain: string;
+    objective: string;
+    source_identifier?: string;
+    competitor_sources?: string[];
+    baseline_value?: number;
+    target_gain: number;
+    duration_days: number;
+  }) => {
+    const res = await request("/copilot", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res;
+  },
+  getCampaignDetail: async (id: number | string) => {
+    const res = await request(`/copilot/${id}`);
+    return res.data;
+  },
+  syncCampaign: async (id: number | string, manualValue?: number) => {
+    const res = await request(`/copilot/${id}/sync`, {
+      method: "POST",
+      body: JSON.stringify(manualValue !== undefined ? { manual_value: manualValue } : {}),
+    });
+    return res;
+  },
+  actionToGoal: async (id: number | string, title: string) => {
+    const res = await request(`/copilot/${id}/action-to-goal`, {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    });
+    return res;
+  },
+  deleteCampaign: async (id: number | string) => {
+    return await request(`/copilot/${id}`, { method: "DELETE" });
+  },
+  summarizeStudy: async (data: { video_url?: string; notes?: string }) => {
+    const res = await request("/copilot/study/summarize", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+  scheduleSpacedRepetition: async (title: string) => {
+    const res = await request("/copilot/study/spaced-repetition", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    });
+    return res;
+  },
+};

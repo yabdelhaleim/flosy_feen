@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\InstallmentController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\GoalController;
 use App\Http\Controllers\Api\ContentStudioController;
+use App\Http\Controllers\Api\GrowthCopilotController;
 
 // ===== Public Routes (بدون تسجيل دخول) =====
 Route::prefix('auth')->group(function () {
@@ -60,5 +61,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('channel', [ContentStudioController::class, 'analyzeChannel']);
         Route::post('score-title', [ContentStudioController::class, 'scoreTitle']);
         Route::post('to-goal', [ContentStudioController::class, 'convertToGoal']);
+    });
+
+    // Unified Growth Co-Pilot & Study Summarizer
+    Route::prefix('copilot')->middleware('throttle:30,1')->group(function () {
+        Route::get('/', [GrowthCopilotController::class, 'index']);
+        Route::post('/', [GrowthCopilotController::class, 'store']);
+        Route::get('/{id}', [GrowthCopilotController::class, 'show'])->whereNumber('id');
+        Route::post('/{id}/sync', [GrowthCopilotController::class, 'sync'])->whereNumber('id');
+        Route::post('/{id}/action-to-goal', [GrowthCopilotController::class, 'actionToGoal'])->whereNumber('id');
+        Route::delete('/{id}', [GrowthCopilotController::class, 'destroy'])->whereNumber('id');
+        Route::post('/study/summarize', [GrowthCopilotController::class, 'summarizeStudyVideo']);
+        Route::post('/study/spaced-repetition', [GrowthCopilotController::class, 'scheduleSpacedRepetition']);
     });
 });
