@@ -160,4 +160,97 @@ class AssistantFeatureTest extends TestCase
         $thx = $this->postJson('/api/assistant/chat', ['message' => 'شكرا']);
         $thx->assertStatus(200)->assertJsonPath('data.intent', 'thanks');
     }
+
+    public function test_fuzzy_typos_active_learning_negative_feedback_and_aliases(): void
+    {
+        $user = $this->createUser(['salary_amount' => 15000]);
+        Sanctum::actingAs($user);
+
+        // 1. التسامح الإملائي وتكرار الحروف ("اهلاااا" و "اقصاط")
+        $elongated = $this->postJson('/api/assistant/chat', ['message' => 'اهلاااا']);
+        $elongated->assertStatus(200)->assertJsonPath('data.intent', 'greeting');
+
+        $typoDue = $this->postJson('/api/assistant/chat', ['message' => 'علي اقصاط الشهر ده']);
+        $typoDue->assertStatus(200)->assertJsonPath('data.intent', 'account_due');
+
+        // 2. التعلّم النشط من جملة جديدة ("الميزانية اتشقلبت خالص")
+        $unknown = $this->postJson('/api/assistant/chat', ['message' => 'الميزانية اتشقلبت خالص']);
+        $unknown->assertStatus(200)->assertJsonPath('data.intent', 'out_of_domain');
+        $this->assertNotEmpty($unknown->json('data.clarify_options'));
+
+        // تعليم المساعد أن الجملة معناها root_cause_budget
+        $teach = $this->postJson('/api/assistant/learn', [
+            'phrase' => 'الميزانية اتشقلبت خالص',
+            'intent' => 'root_cause_budget',
+        ]);
+        $teach->assertStatus(200)->assertJsonPath('data.intent', 'root_cause_budget');
+
+        // المرة التالية يفهمها تلقائياً من الذاكرة المكتسبة بدون تعلّم!
+        $learnedAgain = $this->postJson('/api/assistant/chat', ['message' => 'الميزانية اتشقلبت خالص']);
+        $learnedAgain->assertStatus(200)->assertJsonPath('data.intent', 'root_cause_budget');
+        $this->assertGreaterThanOrEqual(80, $learnedAgain->json('data.confidence'));
+
+        // 3. قاموس أماكن الصرف الشخصية (عم سعيد -> food)
+        $newPlace = $this->postJson('/api/assistant/chat', ['message' => 'صرفت 60 جنيه عند عم سعيد']);
+        $newPlace->assertStatus(200)
+            ->assertJsonPath('data.alias_prompt.alias', 'عم سعيد');
+
+        $teachAlias = $this->postJson('/api/assistant/learn', [
+            'alias' => 'عم سعيد',
+            'category' => 'food',
+            'phrase' => 'صرفت 60 جنيه عند عم سعيد',
+        ]);
+        $teachAlias->assertStatus(200)
+            ->assertJsonPath('data.permission_action.payload.category', 'food');
+
+        // المرة القادمة يتعرف على "عم سعيد" كأكل أوتوماتيك!
+        $nextVisit = $this->postJson('/api/assistant/chat', ['message' => 'دفعت 45 جنيه ل عم سعيد']);
+        $nextVisit->assertStatus(200)
+            ->assertJsonPath('data.permission_action.type', 'create_expense')
+            ->assertJsonPath('data.permission_action.payload.category', 'food');
+
+        // 4. حفظ سجل المحادثات في GET /api/assistant/history
+        $historyRes = $this->getJson('/api/assistant/history');
+        $historyRes->assertStatus(200);
+        $this->assertGreaterThanOrEqual(4, count($historyRes->json('data')));
+    }
+
+    public function test_root_cause_variance_and_follow_up_carryover(): void
+    {
+        $user = $this->createUser(['salary_amount' => 15000]);
+        Sanctum::actingAs($user);
+
+        // إضافة مصروف أكل 1200 ومواصلات 300 في الفترة المالية الحالية
+        $this->postJson('/api/expenses', [
+            'title' => 'سوبر ماركت',
+            'amount' => 1200,
+            'category' => 'food',
+            'date' => Carbon::today()->toDateString(),
+        ])->assertStatus(201);
+
+        $this->postJson('/api/expenses', [
+            'title' => 'بنزين',
+            'amount' => 300,
+            'category' => 'transport',
+            'date' => Carbon::today()->toDateString(),
+        ])->assertStatus(201);
+
+        // سؤال تحليل السبب: ليه فاضلي قليل؟
+        $rootRes = $this->postJson('/api/assistant/chat', ['message' => 'ليه فاضلي قليل؟']);
+        $rootRes->assertStatus(200)->assertJsonPath('data.intent', 'root_cause_budget');
+        $this->assertStringContainsString('أكل', $rootRes->json('data.reply'));
+        $this->assertStringContainsString('1,200', $rootRes->json('data.reply'));
+
+        // سؤال تصنيف ثم متابعة قصيرة
+        $foodRes = $this->postJson('/api/assistant/chat', ['message' => 'صرفت كام في الأكل؟']);
+        $foodRes->assertStatus(200)->assertJsonPath('data.intent', 'spending_analysis');
+        $this->assertStringContainsString('1,200', $foodRes->json('data.reply'));
+
+        $followRes = $this->postJson('/api/assistant/chat', [
+            'message' => 'طب والمواصلات؟',
+            'context' => $foodRes->json('data.context'),
+        ]);
+        $followRes->assertStatus(200)->assertJsonPath('data.intent', 'spending_analysis');
+        $this->assertStringContainsString('300', $followRes->json('data.reply'));
+    }
 }

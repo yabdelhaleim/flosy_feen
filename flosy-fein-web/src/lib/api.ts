@@ -392,6 +392,10 @@ export const copilotApi = {
 
 // 💬 Smart Personal Assistant API
 export const assistantApi = {
+  history: async () => {
+    const res = await request("/assistant/history");
+    return res.data;
+  },
   chat: async (message: string, context?: Record<string, any>) => {
     const res = await request("/assistant/chat", {
       method: "POST",
@@ -399,10 +403,27 @@ export const assistantApi = {
     });
     return res.data;
   },
-  execute: async (type: string, payload: Record<string, any>) => {
+  learn: async (data: {
+    phrase?: string;
+    intent?: string;
+    wrong_intent?: string;
+    alias?: string;
+    category?: string;
+  }) => {
+    const res = await request("/assistant/learn", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+  execute: async (type: string, payload: Record<string, any>, messageId?: string) => {
     const res = await request("/assistant/execute", {
       method: "POST",
-      body: JSON.stringify({ type, payload }),
+      body: JSON.stringify({
+        type,
+        payload,
+        message_id: messageId && /^\d+$/.test(messageId) ? Number(messageId) : undefined,
+      }),
     });
     return res;
   },

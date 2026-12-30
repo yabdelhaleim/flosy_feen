@@ -80,9 +80,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/study/spaced-repetition', [GrowthCopilotController::class, 'scheduleSpacedRepetition']);
     });
 
-    // Smart Personal Assistant (Account-Aware + Conversational Plan Builder)
+    // Smart Personal Assistant (Account-Aware + Self-Learning + Conversational Plan Builder)
     Route::prefix('assistant')->middleware('throttle:40,1')->group(function () {
+        Route::get('/history', [AssistantController::class, 'history']);
         Route::post('/chat', [AssistantController::class, 'chat']);
+        Route::post('/learn', [AssistantController::class, 'learn']);
         Route::post('/execute', [AssistantController::class, 'execute']);
     });
 });

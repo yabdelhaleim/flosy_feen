@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\AssistantLearnedPhrase;
+use App\Models\AssistantMessage;
+use App\Models\AssistantUserAlias;
 use App\Models\Expense;
 use App\Models\Goal;
 use App\Models\GoalReward;
@@ -12,59 +15,209 @@ use Illuminate\Support\Facades\DB;
 
 class AssistantService
 {
+    private const CATEGORY_LABELS = [
+        'food' => 'أكل',
+        'transport' => 'مواصلات',
+        'shopping' => 'تسوق',
+        'bills' => 'فواتير',
+        'housing' => 'سكن',
+        'health' => 'صحة',
+        'entertainment' => 'ترفيه',
+        'other' => 'أخرى',
+    ];
+
     public function __construct(
         protected DashboardService $dashboardService,
         protected GoalService $goalService,
         protected ContentStudioService $studioService,
-        protected GrowthCopilotService $copilotService
+        protected GrowthCopilotService $copilotService,
+        protected AssistantNlpEngine $nlp
     ) {
     }
 
     /**
-     * معالجة رسالة المستخدم عبر محرك التفكير متعدد الخطوات بدون أي تضارب مع شاشات التطبيق
+     * استرجاع سجل المحادثة المحفوظ من قاعدة البيانات
      */
-    public function chat(User $user, string $message, array $context = []): array
+    public function getHistory(User $user, int $limit = 40): array
+    {
+        $messages = AssistantMessage::where('user_id', $user->id)
+            ->orderByDesc('id')
+            ->take($limit)
+            ->get()
+            ->reverse()
+            ->values()
+            ->map(function ($m) {
+                $meta = $m->meta ?? [];
+                return [
+                    'id' => (string) $m->id,
+                    'role' => $m->role,
+                    'text' => $m->message,
+                    'intent' => $m->intent,
+                    'confidence' => $meta['confidence'] ?? null,
+                    'thinking' => $m->thinking_steps ?? [],
+                    'permissionAction' => $meta['permission_action'] ?? null,
+                    'actionStatus' => $meta['action_status'] ?? (!empty($meta['permission_action']) ? 'pending' : null),
+                    'executedRedirect' => $meta['executed_redirect'] ?? null,
+                    'clarifyOptions' => $meta['clarify_options'] ?? null,
+                    'aliasPrompt' => $meta['alias_prompt'] ?? null,
+                    'candidates' => $meta['candidates'] ?? null,
+                    'originalPhrase' => $meta['original_phrase'] ?? null,
+                    'link' => $meta['link'] ?? null,
+                ];
+            });
+
+        return $messages->toArray();
+    }
+
+    /**
+     * معالجة رسالة المستخدم عبر محرك الفهم والتعلم + حفظ السجل
+     */
+    public function chat(User $user, string $message, array $context = [], ?string $forcedIntent = null): array
     {
         $raw = trim($message);
-        $normalized = $this->normalizeArabic($raw);
+        $normalized = $this->nlp->normalizeArabic($raw);
         $summary = $this->dashboardService->getUnifiedSummary($user);
 
-        // 1. التحقق من وجود مسودة خطة قيد التعديل في سياق الجلسة
-        if (!empty($context['pending_action']) && ($context['pending_action']['type'] ?? '') === 'create_goal') {
+        if (!$forcedIntent) {
+            AssistantMessage::create([
+                'user_id' => $user->id,
+                'role' => 'user',
+                'message' => $raw,
+            ]);
+        }
+
+        // 1. التحقق من تعديل مسودة خطة قائمة في الجلسة
+        if (!$forcedIntent && !empty($context['pending_action']) && ($context['pending_action']['type'] ?? '') === 'create_goal') {
             $adjusted = $this->tryAdjustPendingPlan($user, $raw, $normalized, $context['pending_action'], $summary);
             if ($adjusted !== null) {
+                $this->persistBotReply($user, $raw, $adjusted);
                 return $adjusted;
             }
         }
 
-        // 2. تصنيف النية واستخراج الكيانات
-        $intent = $this->classifyIntent($normalized);
+        // 2. تشغيل المصنّف الموزون + الذاكرة المكتسبة
+        if ($forcedIntent) {
+            $nlpResult = [
+                'intent' => $forcedIntent,
+                'confidence' => 100,
+                'is_follow_up' => false,
+                'normalized' => $normalized,
+                'tokens' => $this->nlp->extractTokens($normalized),
+                'candidates' => [
+                    ['intent' => $forcedIntent, 'label' => AssistantNlpEngine::INTENT_META[$forcedIntent]['label'] ?? $forcedIntent, 'confidence' => 100],
+                ],
+                'signals' => ['تعلّم مباشر من اختيارك'],
+            ];
+        } else {
+            $nlpResult = $this->nlp->classify($user->id, $raw, $context);
+        }
 
-        return match ($intent) {
-            'greeting'         => $this->handleGreeting($user, $summary),
-            'identity'         => $this->handleIdentity($user),
-            'thanks'           => $this->handleThanks($user),
-            'what_if_spend'    => $this->handleWhatIfSpend($user, $raw, $normalized, $summary),
-            'expense_draft'    => $this->handleExpenseDraft($raw, $normalized, $summary),
-            'account_due'      => $this->handleAccountDue($summary),
-            'daily_budget'     => $this->handleDailyBudget($summary),
-            'spending_analysis'=> $this->handleSpendingAnalysis($user, $normalized, $summary),
-            'plan_create_draft'=> $this->handlePlanCreateDraft($user, $raw, $normalized, $summary),
-            'low_energy'       => $this->handleLowEnergy($user),
-            'rebalance_draft'  => $this->handleRebalanceDraft($user, $summary),
-            'split_task_draft' => $this->handleSplitTaskDraft($user),
-            'plan_status'      => $this->handlePlanStatus($user, $summary),
-            'rewards_status'   => $this->handleRewardsStatus($user),
-            'studio_research'  => $this->handleStudioResearch($user, $raw, $normalized, $context),
-            'study_summarize'  => $this->handleStudySummarize($user, $raw),
-            'app_guide'        => $this->handleAppGuide($normalized),
-            default            => $this->handleSmartOverview($user, $raw, $summary),
+        $intent = $nlpResult['intent'];
+
+        $response = match ($intent) {
+            'greeting'          => $this->handleGreeting($user, $summary),
+            'identity'          => $this->handleIdentity($user),
+            'thanks'            => $this->handleThanks($user),
+            'root_cause_budget' => $this->handleRootCauseBudget($user, $summary),
+            'what_if_spend'     => $this->handleWhatIfSpend($user, $raw, $normalized, $summary),
+            'expense_draft'     => $this->handleExpenseDraft($user, $raw, $normalized),
+            'account_due'       => $this->handleAccountDue($summary),
+            'daily_budget'      => $this->handleDailyBudget($summary),
+            'spending_analysis' => $this->handleSpendingAnalysis($user, $normalized, $summary, $context),
+            'plan_create_draft' => $this->handlePlanCreateDraft($user, $raw, $normalized, $summary),
+            'low_energy'        => $this->handleLowEnergy($user),
+            'rebalance_draft'   => $this->handleRebalanceDraft($user, $summary),
+            'split_task_draft'  => $this->handleSplitTaskDraft($user),
+            'plan_status'       => $this->handlePlanStatus($user, $summary),
+            'rewards_status'    => $this->handleRewardsStatus($user),
+            'studio_research'   => $this->handleStudioResearch($user, $raw, $normalized, $context),
+            'study_summarize'   => $this->handleStudySummarize($user, $raw),
+            'app_guide'         => $this->handleAppGuide($normalized),
+            'ambiguous'         => $this->handleAmbiguousOrUnknown($raw, $nlpResult, true),
+            default             => $this->handleAmbiguousOrUnknown($raw, $nlpResult, false),
         };
+
+        $response['confidence'] = $nlpResult['confidence'];
+        $response['original_phrase'] = $raw;
+        $response['candidates'] = $nlpResult['candidates'] ?? [];
+
+        if (!empty($nlpResult['signals']) && isset($response['thinking_steps'])) {
+            $signalLine = 'إشارات الفهم (' . $nlpResult['confidence'] . '%): ' . implode('، ', array_slice($nlpResult['signals'], 0, 3));
+            array_unshift($response['thinking_steps'], $signalLine);
+        }
+
+        $this->persistBotReply($user, $raw, $response);
+        return $response;
     }
 
     /**
-     * تنفيذ الإجراء بعد أخذ الإذن الصريح من المستخدم
+     * حلقة التعلّم النشط والسلبي: يحفظ العبارة أو الاسم الشخصي ثم يرد فوراً بالنية الصحيحة
      */
+    public function learn(User $user, array $data): array
+    {
+        $phrase = trim((string) ($data['phrase'] ?? ''));
+        $normalized = $this->nlp->normalizeArabic($phrase);
+        $tokens = $this->nlp->extractTokens($normalized);
+
+        // 1. تعليم اسم شخصي / مكان لتصنيف مصروف ("عم سعيد -> food")
+        if (!empty($data['alias']) && !empty($data['category'])) {
+            $aliasNorm = $this->nlp->normalizeArabic($data['alias']);
+            $alias = AssistantUserAlias::updateOrCreate(
+                ['user_id' => $user->id, 'alias_normalized' => $aliasNorm],
+                ['category' => $data['category']]
+            );
+            $alias->increment('hits_count');
+
+            // إعادة تشغيل طلب المصروف بعد تعلم التصنيف الجديد
+            if ($phrase !== '') {
+                $reply = $this->chat($user, $phrase, [], 'expense_draft');
+                $reply['learned_note'] = "حفظت في قاموسك أن «{$data['alias']}» تبع تصنيف " . (self::CATEGORY_LABELS[$data['category']] ?? $data['category']) . '.';
+                return $reply;
+            }
+
+            return ['reply' => "حفظت إن «{$data['alias']}» تبع " . (self::CATEGORY_LABELS[$data['category']] ?? $data['category']) . '.'];
+        }
+
+        // 2. التعلّم السلبي عند الضغط على "مش ده قصدي"
+        if (!empty($data['wrong_intent']) && $normalized !== '') {
+            AssistantLearnedPhrase::where('user_id', $user->id)
+                ->where('phrase_normalized', $normalized)
+                ->where('intent', $data['wrong_intent'])
+                ->decrement('weight', 3);
+        }
+
+        // 3. حفظ العبارة بالنية الصحيحة ورفع وزنها
+        $targetIntent = $data['intent'] ?? null;
+        if ($targetIntent && $normalized !== '') {
+            $existing = AssistantLearnedPhrase::where('user_id', $user->id)
+                ->where('phrase_normalized', $normalized)
+                ->where('intent', $targetIntent)
+                ->first();
+
+            if ($existing) {
+                $existing->weight = max(12, $existing->weight + 4);
+                $existing->hits_count += 1;
+                $existing->tokens_json = $tokens;
+                $existing->save();
+            } else {
+                AssistantLearnedPhrase::create([
+                    'user_id' => $user->id,
+                    'phrase_normalized' => $normalized,
+                    'tokens_json' => $tokens,
+                    'intent' => $targetIntent,
+                    'weight' => 14,
+                    'hits_count' => 1,
+                ]);
+            }
+
+            $reply = $this->chat($user, $phrase, [], $targetIntent);
+            $reply['learned_note'] = 'تم التعلّم! هفهم الصياغة دي فوراً في المرات الجاية.';
+            return $reply;
+        }
+
+        return ['reply' => 'اختر المعنى الأقرب من الأزرار عشان أتعلمه للجاي.'];
+    }
+
     public function executeAction(User $user, array $action): array
     {
         $type = $action['type'] ?? '';
@@ -81,16 +234,25 @@ class AssistantService
         };
     }
 
-    private function normalizeArabic(string $text): string
+    private function persistBotReply(User $user, string $originalPhrase, array $response): void
     {
-        $western = ['0','1','2','3','4','5','6','7','8','9'];
-        $eastern = ['٠','١','٢','٣','٤','٥','٦','٧','٨','٩'];
-        $text = str_replace($eastern, $western, $text);
-        $text = mb_strtolower($text, 'UTF-8');
-        $text = str_replace(['أ', 'إ', 'آ'], 'ا', $text);
-        $text = str_replace(['ة'], 'ه', $text);
-        $text = str_replace(['ى'], 'ي', $text);
-        return trim(preg_replace('/\s+/u', ' ', $text));
+        $saved = AssistantMessage::create([
+            'user_id' => $user->id,
+            'role' => 'assistant',
+            'message' => $response['reply'] ?? '',
+            'intent' => $response['intent'] ?? null,
+            'thinking_steps' => $response['thinking_steps'] ?? [],
+            'meta' => [
+                'confidence' => $response['confidence'] ?? null,
+                'permission_action' => $response['permission_action'] ?? null,
+                'clarify_options' => $response['clarify_options'] ?? null,
+                'alias_prompt' => $response['alias_prompt'] ?? null,
+                'candidates' => $response['candidates'] ?? null,
+                'original_phrase' => $originalPhrase,
+                'link' => $response['link'] ?? null,
+            ],
+        ]);
+        $response['message_id'] = (string) $saved->id;
     }
 
     private function extractFirstNumber(string $normalized): ?float
@@ -101,66 +263,116 @@ class AssistantService
         return null;
     }
 
-    private function classifyIntent(string $n): string
+    private function handleGreeting(User $user, array $summary): array
     {
-        if (preg_match('/^(اهلا|السلام|سلام|صباح|مساء|هاي|هلو|ازيك|عامل ايه|كيف حالك|اخبارك|مرحبا)/u', $n) || str_contains($n, 'كيف حالك') || str_contains($n, 'عامل ايه') || str_contains($n, 'ازيك')) {
-            return 'greeting';
-        }
-        if (str_contains($n, 'اسمك') || str_contains($n, 'مين انت') || str_contains($n, 'انت مين') || str_contains($n, 'تقدر تعمل') || str_contains($n, 'بتعمل ايه')) {
-            return 'identity';
-        }
-        if (preg_match('/^(شكرا|تسلم|عاش|ممتاز|تمام|حبيبي|يعطيك العافيه)/u', $n)) {
-            return 'thanks';
-        }
-        if (preg_match('/https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/\S+/i', $n) || str_contains($n, 'لخص') || str_contains($n, 'تلخيص')) {
-            return 'study_summarize';
-        }
-        if (str_contains($n, 'ترند') || str_contains($n, 'فكره فيديو') || str_contains($n, 'افكار') || str_contains($n, 'يوتيوب') || str_contains($n, 'سوشيال')) {
-            if (!str_contains($n, 'خطه') && !str_contains($n, 'اوصل')) {
-                return 'studio_research';
-            }
-        }
-        if ((str_contains($n, 'لو ') || str_contains($n, 'اشتريت') || str_contains($n, 'دفعت')) && (str_contains($n, 'هيحصل') || str_contains($n, 'هيبقي') || str_contains($n, 'يتبقي') || str_contains($n, 'اقدر اصرف') || str_contains($n, 'لو اشتريت'))) {
-            return 'what_if_spend';
-        }
-        if ((str_contains($n, 'صرفت') || str_contains($n, 'دفعت') || str_contains($n, 'سجل مصروف')) && $this->extractFirstNumber($n) !== null) {
-            return 'expense_draft';
-        }
-        if (str_contains($n, 'عليا كام') || str_contains($n, 'اقساط') || str_contains($n, 'مستحق') || str_contains($n, 'قسط')) {
-            return 'account_due';
-        }
-        if (str_contains($n, 'فاضلي كام') || str_contains($n, 'اصرف كام') || str_contains($n, 'مسموح') || str_contains($n, 'جه منين') || str_contains($n, 'مرتبي')) {
-            return 'daily_budget';
-        }
-        if (str_contains($n, 'صرف') && (str_contains($n, 'اكل') || str_contains($n, 'مواصلات') || str_contains($n, 'اكتر يوم') || str_contains($n, 'تحليل') || str_contains($n, 'الشهر'))) {
-            return 'spending_analysis';
-        }
-        if (str_contains($n, 'تعبان') || str_contains($n, 'طاقتي') || str_contains($n, 'ماليش نفس') || str_contains($n, 'صغيره')) {
-            return 'low_energy';
-        }
-        if (str_contains($n, 'رتب') || str_contains($n, 'توزيع') || str_contains($n, 'فاتتني') || str_contains($n, 'متاخر')) {
-            return 'rebalance_draft';
-        }
-        if (str_contains($n, 'قسم') || str_contains($n, 'مكسل') || str_contains($n, 'تقيله') || str_contains($n, 'صعبه')) {
-            return 'split_task_draft';
-        }
-        if (str_contains($n, 'نقاط') || str_contains($n, 'مكافا') || str_contains($n, 'xp')) {
-            return 'rewards_status';
-        }
-        if (str_contains($n, 'خطه') || str_contains($n, 'هدف') || str_contains($n, 'اوصل') || str_contains($n, 'اتعلم') || str_contains($n, 'احوش') || str_contains($n, 'ابدا مشروع')) {
-            if (str_contains($n, 'وصلت لفين') || str_contains($n, 'مهامي') || str_contains($n, 'مهمتي') || str_contains($n, 'مهام النهارده')) {
-                return 'plan_status';
-            }
-            return 'plan_create_draft';
-        }
-        if (str_contains($n, 'مهام') || str_contains($n, 'مهمه') || str_contains($n, 'وصلت لفين')) {
-            return 'plan_status';
-        }
-        if (str_contains($n, 'ابدا منين') || str_contains($n, 'ازاي') || str_contains($n, 'شرح') || str_contains($n, 'فين')) {
-            return 'app_guide';
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        $remToday = number_format((float) ($summary['budget']['remaining_today'] ?? 0), 0);
+        $done = (int) ($summary['today_tasks']['completed'] ?? 0);
+        $total = (int) ($summary['today_tasks']['total'] ?? 0);
+
+        $reply = "أهلاً بيك يا {$firstName}! أنا جاهز أساعدك.";
+        if ($summary['salary']['is_set'] ?? false) {
+            $reply .= " فاضل لك النهاردة {$remToday} ج.م، ومهامك {$done} من {$total}. تحب نبدأ بإيه؟";
+        } else {
+            $reply .= ' قولي عايز نرتب مصاريفك ولا نعمل خطة هدف جديدة؟';
         }
 
-        return 'smart_overview';
+        return [
+            'reply' => $reply,
+            'thinking_steps' => ['الترحيب بالمستخدم وسحب ملخص الحالة اليومية من مصدر الحقيقة الموحد.'],
+            'intent' => 'greeting',
+        ];
+    }
+
+    private function handleIdentity(User $user): array
+    {
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        return [
+            'reply' => "أنا مساعد VANTA الشخصي يا {$firstName}. أقدر أحسبلك فاضل لك كام النهاردة، أشرحلك فلوسك راحت فين، أحسب تأثير أي شراء قبل ما تدفع، وأبني خطة كاملة لأي هدف بعد إذنك — وكمان بتعلم أسلوب كلامك وأماكن صرفك مع الوقت.",
+            'thinking_steps' => ['التعريف بقدرات المساعد الذكي في الحساب المالي وبناء الخطط والتعلّم المستمر.'],
+            'intent' => 'identity',
+        ];
+    }
+
+    private function handleThanks(User $user): array
+    {
+        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
+        return [
+            'reply' => "العفو يا {$firstName}! تحت أمرك في أي وقت.",
+            'thinking_steps' => ['الرد على الشكر مع بقاء السياق جاهزاً.'],
+            'intent' => 'thanks',
+        ];
+    }
+
+    /**
+     * خوارزمية تحليل الأسباب (Root-Cause Variance Engine): "ليه فاضلي قليل؟ / فلوسي راحت فين؟"
+     */
+    private function handleRootCauseBudget(User $user, array $summary): array
+    {
+        if (!($summary['salary']['is_set'] ?? false)) {
+            return $this->handleDailyBudget($summary);
+        }
+
+        $start = Carbon::parse($summary['fiscal_period']['start']);
+        $today = Carbon::today();
+        $prevStart = $start->copy()->subMonthNoOverflow();
+        $prevEnd = $start->copy()->subDay();
+
+        $curExpenses = $user->expenses()
+            ->whereDate('date', '>=', $start->toDateString())
+            ->whereDate('date', '<=', $today->toDateString())
+            ->get();
+        $prevExpenses = $user->expenses()
+            ->whereDate('date', '>=', $prevStart->toDateString())
+            ->whereDate('date', '<=', $prevEnd->toDateString())
+            ->get();
+
+        $curByCat = $curExpenses->groupBy('category')->map(fn ($c) => round((float) $c->sum('amount'), 2));
+        $prevByCat = $prevExpenses->groupBy('category')->map(fn ($c) => round((float) $c->sum('amount'), 2));
+
+        $reasons = [];
+        foreach ($curByCat as $cat => $amt) {
+            $prevAmt = (float) $prevByCat->get($cat, 0);
+            $delta = round($amt - $prevAmt, 0);
+            $catName = self::CATEGORY_LABELS[$cat] ?? $cat;
+
+            if ($prevAmt > 0 && $delta > 100) {
+                $pct = (int) round(($delta / $prevAmt) * 100);
+                $reasons[] = ['score' => $delta, 'text' => "بند «{$catName}» زاد {$pct}% عن الشهر اللي فات (+" . number_format($delta, 0) . " ج.م)"];
+            } elseif ($amt > 0) {
+                $reasons[] = ['score' => $amt * 0.6, 'text' => "صرفت في «{$catName}» " . number_format($amt, 0) . " ج.م الشهر ده"];
+            }
+        }
+
+        $dueInst = (float) ($summary['installments']['due_total'] ?? 0);
+        if ($dueInst > 0) {
+            $reasons[] = ['score' => $dueInst, 'text' => 'محجوز أقساط مستحقة/متأخرة بمبلغ ' . number_format($dueInst, 0) . ' ج.م'];
+        }
+
+        $goalReserve = (float) ($summary['goal_reserve'] ?? 0);
+        if ($goalReserve > 0) {
+            $reasons[] = ['score' => $goalReserve * 0.8, 'text' => 'محجوز للهدف المالي النشط ' . number_format($goalReserve, 0) . ' ج.م'];
+        }
+
+        usort($reasons, fn ($a, $b) => $b['score'] <=> $a['score']);
+        $topReasons = array_slice(array_column($reasons, 'text'), 0, 3);
+
+        $remToday = (float) ($summary['budget']['remaining_today'] ?? 0);
+        $reply = empty($topReasons)
+            ? 'المصاريف والأقساط قليلة جداً لحد دلوقتي، وفاضل لك النهاردة ' . number_format($remToday, 0) . ' ج.م.'
+            : "السبب الرئيسي في وضع ميزانيتك الآن:\n• " . implode("\n• ", $topReasons) . "\nوبناءً عليه فاضل لك النهاردة " . number_format($remToday, 0) . ' ج.م.';
+
+        return [
+            'reply' => $reply,
+            'thinking_steps' => [
+                'مقارنة كل تصنيف في الفترة المالية الحالية بالفترة السابقة.',
+                'دمج تأثير الأقساط المستحقة وحجز الهدف المالي.',
+                'ترتيب الأسباب تنازلياً حسب التأثير الفعلي بالجنيه.',
+            ],
+            'intent' => 'root_cause_budget',
+            'link' => ['label' => 'مراجعة الفلوس', 'href' => '/money'],
+            'context' => ['last_intent' => 'root_cause_budget'],
+        ];
     }
 
     private function handleAccountDue(array $summary): array
@@ -169,13 +381,6 @@ class AssistantService
         $upcoming = (float) ($summary['installments']['upcoming_total'] ?? 0);
         $dueSoon = $summary['installments']['due_soon'] ?? [];
         $todayRem = (float) ($summary['budget']['remaining_today'] ?? 0);
-
-        $thinking = [
-            '١. فهم النية: استعلام مباشر عن الالتزامات والأقساط المستحقة الآن.',
-            '٢. فحص سجل الأقساط من مصدر الحقيقة الموحد (paid_at و due_date).',
-            '٣. مقارنة إجمالي المستحق بالرصيد المتاح النهاردة.',
-            '٤. ترتيب الأولويات: المتأخر أولاً ثم القادم خلال 7 أيام.',
-        ];
 
         $totalDue = round($overdue + $upcoming, 2);
         if ($totalDue <= 0) {
@@ -193,7 +398,10 @@ class AssistantService
 
         return [
             'reply' => $reply,
-            'thinking_steps' => $thinking,
+            'thinking_steps' => [
+                'فحص سجل الأقساط المشتق من paid_at و due_date.',
+                'مقارنة إجمالي المتأخر والقادم بالمتاح اليوم.',
+            ],
             'intent' => 'account_due',
             'link' => ['label' => 'افتح جدول الأقساط', 'href' => '/money?tab=installments'],
             'context' => ['last_intent' => 'account_due'],
@@ -204,15 +412,10 @@ class AssistantService
     {
         if (!($summary['salary']['is_set'] ?? false)) {
             return [
-                'reply' => 'لسه ما حددتش مرتبك ويوم القبض، عشان كده مش هقدر أحسب المسموح اليومي بدقة. حدده من صفحة الفلوس أو حسابي.',
-                'thinking_steps' => [
-                    '١. فهم النية: حساب المسموح اليومي للصرف.',
-                    '٢. فحص المرتب: القيمة غير مسجلة حالياً.',
-                    '٣. قرار الأولوية: توجيه لتحديد المرتب بدل إظهار رقم وهمي.',
-                ],
+                'reply' => 'لسه ما حددتش مرتبك ويوم القبض، حدده في «الفلوس» عشان أحسبلك المسموح اليومي بدقة.',
+                'thinking_steps' => ['فحص المرتب: غير مسجل حتى الآن.'],
                 'intent' => 'daily_budget',
                 'link' => ['label' => 'حدّد المرتب الآن', 'href' => '/money'],
-                'context' => ['last_intent' => 'daily_budget'],
             ];
         }
 
@@ -229,9 +432,8 @@ class AssistantService
         return [
             'reply' => $reply,
             'thinking_steps' => [
-                '١. فهم النية: حساب الرقم المتاح لليوم ونهاية الشهر المالي.',
-                '٢. سحب الحسبة من /api/summary (المرتب - المصاريف - الأقساط - حجز الهدف) ÷ الأيام المتبقية.',
-                '٣. خصم مصاريف اليوم (' . number_format($spentToday, 0) . ' ج.م) لإخراج الصافي المتاح.',
+                'حساب المسموح من /api/summary = (المرتب - المصاريف - الأقساط - حجز الهدف) ÷ الأيام المتبقية.',
+                'خصم مصاريف النهاردة (' . number_format($spentToday, 0) . ' ج.م).',
             ],
             'intent' => 'daily_budget',
             'link' => ['label' => 'تفاصيل الفلوس', 'href' => '/money'],
@@ -245,176 +447,208 @@ class AssistantService
         if ($amount === null || $amount <= 0) {
             return [
                 'reply' => 'اكتب المبلغ اللي بتفكر تصرفه (مثلاً: «لو اشتريت حاجة بـ 500 جنيه النهاردة هيحصل إيه؟»).',
-                'thinking_steps' => ['١. فهم النية: محاكاة أثر صرف مبلغ على الميزانية.', '٢. لم يُذكر رقم واضح في الرسالة.'],
+                'thinking_steps' => ['مطلوب تحديد مبلغ مالي لحساب المحاكاة.'],
                 'intent' => 'what_if_spend',
-                'context' => ['last_intent' => 'what_if_spend'],
             ];
         }
-
         if ($amount > 999999999.99) {
             return [
                 'reply' => 'الحد الأقصى للمبالغ المسموح بها هو 999,999,999.99 ج.م.',
-                'thinking_steps' => ['١. فحص الحد الأقصى للمبالغ: الرقم يتجاوز الحد المسموح.'],
+                'thinking_steps' => ['تجاوز الحد الأقصى المسموح للمبلغ.'],
                 'intent' => 'what_if_spend',
-                'context' => ['last_intent' => 'what_if_spend'],
             ];
         }
-
         if (!($summary['salary']['is_set'] ?? false)) {
             return $this->handleDailyBudget($summary);
         }
 
         $daysRem = max(1, (int) ($summary['fiscal_period']['days_remaining'] ?? 1));
-        $currentRemToday = (float) ($summary['budget']['remaining_today'] ?? 0);
-        $currentAvailMonth = (float) ($summary['budget']['available_month'] ?? 0);
-        $afterToday = round($currentRemToday - $amount, 2);
-        $afterMonth = round($currentAvailMonth - $amount, 2);
+        $afterToday = round((float) ($summary['budget']['remaining_today'] ?? 0) - $amount, 2);
+        $afterMonth = round((float) ($summary['budget']['available_month'] ?? 0) - $amount, 2);
         $newDailyForRest = $daysRem > 1 ? round($afterMonth / ($daysRem - 1), 2) : $afterMonth;
-
         $overdueTotal = (float) ($summary['installments']['overdue_total'] ?? 0);
 
-        $thinking = [
-            '١. فهم النية: محاكاة مالية (What-If) لصرف ' . number_format($amount, 2) . ' ج.م الآن.',
-            '٢. فحص الصافي المتاح لباقي الشهر (' . number_format($currentAvailMonth, 0) . ' ج.م على ' . $daysRem . ' أيام).',
-            '٣. فحص وجود تعارض مع الأقساط المتأخرة (' . number_format($overdueTotal, 0) . ' ج.م).',
-            '٤. إعادة احتساب المسموح اليومي للأيام المتبقية بعد الخصم.',
-        ];
-
         if ($overdueTotal > 0) {
-            $reply = 'تنبيه أولوية: عندك أقساط متأخرة بـ ' . number_format($overdueTotal, 0) . ' ج.م. لو صرفت ' . number_format($amount, 0) . ' ج.م دلوقتي هيتبقى لباقي الشهر ' . number_format($afterMonth, 0) . ' ج.م (المسموح اليومي الجديد ' . number_format(max(0, $newDailyForRest), 0) . ' ج.م). الأفضل سداد المتأخر الأول.';
+            $reply = 'تنبيه أولوية: عندك أقساط متأخرة بـ ' . number_format($overdueTotal, 0) . ' ج.م. لو صرفت ' . number_format($amount, 0) . ' ج.م دلوقتي هيتبقى لباقي الشهر ' . number_format($afterMonth, 0) . ' ج.م (يومي جديد ' . number_format(max(0, $newDailyForRest), 0) . ' ج.م). الأفضل تسدد المتأخر الأول.';
         } elseif ($afterMonth < 0) {
-            $reply = 'تحذير عجز: المبلغ ده أكبر من الصافي المتاح لآخر الشهر! رصيدك هينزل لـ ' . number_format($afterMonth, 0) . ' ج.م وهتتزنق في باقي الـ ' . $daysRem . ' أيام.';
+            $reply = 'تحذير عجز: المبلغ ده أكبر من الصافي المتاح لآخر الشهر! رصيدك هينزل لـ ' . number_format($afterMonth, 0) . ' ج.م.';
         } elseif ($afterToday < 0) {
-            $reply = 'هتتجاوز مسموح النهاردة بـ ' . number_format(abs($afterToday), 0) . ' ج.م، بس إجمالي الشهر لسه متاح (' . number_format($afterMonth, 0) . ' ج.م). المسموح اليومي هينزل من بكرة لـ ' . number_format(max(0, $newDailyForRest), 0) . ' ج.م عشان توصل يوم القبض بأمان.';
+            $reply = 'هتتجاوز مسموح النهاردة بـ ' . number_format(abs($afterToday), 0) . ' ج.م، بس الشهر لسه مكفي (' . number_format($afterMonth, 0) . ' ج.م). المسموح من بكرة هيبقى ' . number_format(max(0, $newDailyForRest), 0) . ' ج.م/يوم.';
         } else {
-            $reply = 'آمن تماماً! بعد صرف ' . number_format($amount, 0) . ' ج.م هيفضل لك النهاردة ' . number_format($afterToday, 0) . ' ج.م، والمسموح اليومي لباقي الأيام هيبقى ' . number_format($newDailyForRest, 0) . ' ج.م.';
+            $reply = 'آمن تماماً! بعد صرف ' . number_format($amount, 0) . ' ج.م هيفضل لك النهاردة ' . number_format($afterToday, 0) . ' ج.م، والمسموح اليومي لباقي الأيام ' . number_format($newDailyForRest, 0) . ' ج.م.';
         }
 
         return [
             'reply' => $reply,
-            'thinking_steps' => $thinking,
+            'thinking_steps' => [
+                'خصم ' . number_format($amount, 0) . ' ج.م من الصافي المتبقي ومراجعة التعارض مع الأقساط المتأخرة.',
+                'إعادة تقسيم المتاح على الـ ' . $daysRem . ' أيام الباقية.',
+            ],
             'intent' => 'what_if_spend',
-            'context' => ['last_intent' => 'what_if_spend'],
+            'context' => ['last_intent' => 'what_if_spend', 'last_amount' => $amount],
         ];
     }
 
-    private function handleSpendingAnalysis(User $user, string $normalized, array $summary): array
+    private function handleSpendingAnalysis(User $user, string $normalized, array $summary, array $context): array
     {
         $start = $summary['fiscal_period']['start'] ?? Carbon::now()->startOfMonth()->toDateString();
         $today = Carbon::today()->toDateString();
 
-        $expenses = $user->expenses()
-            ->whereDate('date', '>=', $start)
-            ->whereDate('date', '<=', $today)
-            ->get();
+        $detectedCat = $this->detectCategoryFromText($normalized);
+        $query = $user->expenses()->whereDate('date', '>=', $start)->whereDate('date', '<=', $today);
 
+        if ($detectedCat) {
+            $catTotal = round((float) (clone $query)->where('category', $detectedCat)->sum('amount'), 2);
+            $catLabel = self::CATEGORY_LABELS[$detectedCat];
+            $reply = "صرفت في بند «{$catLabel}» في الفترة الحالية " . number_format($catTotal, 2) . ' ج.م.';
+
+            return [
+                'reply' => $reply,
+                'thinking_steps' => [
+                    "تحديد تصنيف الاستعلام («{$catLabel}») وتجميع مصروفاته منذ {$start}.",
+                ],
+                'intent' => 'spending_analysis',
+                'link' => ['label' => "عرض مصاريف {$catLabel}", 'href' => "/money?tab=expenses&cat={$detectedCat}"],
+                'context' => ['last_intent' => 'spending_analysis', 'last_category' => $detectedCat],
+            ];
+        }
+
+        $expenses = $query->get();
         $total = round((float) $expenses->sum('amount'), 2);
         $byCat = $expenses->groupBy('category')->map(fn ($items) => round((float) $items->sum('amount'), 2))->sortDesc();
-
-        $catLabels = [
-            'food' => 'الأكل',
-            'transport' => 'المواصلات',
-            'shopping' => 'التسوق',
-            'bills' => 'الفواتير',
-            'housing' => 'السكن',
-            'health' => 'الصحة',
-            'entertainment' => 'الترفيه',
-            'other' => 'أخرى',
-        ];
-
         $topCat = $byCat->keys()->first();
         $topAmt = $topCat ? $byCat->get($topCat) : 0;
         $cmpPct = (int) ($summary['expenses']['comparison_percentage'] ?? 0);
 
-        $thinking = [
-            '١. فهم النية: تحليل نمط المصروفات في الفترة المالية الحالية.',
-            '٢. تجميع المصروفات حسب التصنيف ومقارنتها بالفترة السابقة.',
-            '٣. استخراج أعلى بند صرف لتحويله لقرار واضح.',
-        ];
-
         if ($total <= 0) {
-            $reply = 'لسه مفيش مصاريف مسجلة في الفترة المالية الحالية. أول ما تسجل مصروف هحللك أعلى بنود الصرف.';
+            $reply = 'لسه مفيش مصاريف مسجلة في الفترة المالية الحالية.';
         } else {
-            $topName = $catLabels[$topCat] ?? 'متنوع';
+            $topName = self::CATEGORY_LABELS[$topCat] ?? 'متنوع';
             $cmpText = $cmpPct > 0 ? "بزيادة {$cmpPct}% عن الفترة السابقة" : ($cmpPct < 0 ? 'بوفر ' . abs($cmpPct) . '% عن الفترة السابقة' : 'بنفس معدل الفترة السابقة');
-            $reply = 'إجمالي مصروفاتك في الفترة الحالية ' . number_format($total, 2) . ' ج.م (' . $cmpText . '). أعلى بند صرف هو «' . $topName . '» بمبلغ ' . number_format($topAmt, 2) . ' ج.م.';
+            $reply = 'إجمالي مصروفاتك ' . number_format($total, 2) . ' ج.م (' . $cmpText . '). أعلى بند صرف هو «' . $topName . '» بمبلغ ' . number_format($topAmt, 2) . ' ج.م.';
         }
 
         return [
             'reply' => $reply,
-            'thinking_steps' => $thinking,
+            'thinking_steps' => ['تجميع مصاريف الفترة الحالية ومقارنة التصنيفات بالأعلى صرفاً.'],
             'intent' => 'spending_analysis',
             'link' => ['label' => 'مراجعة المصاريف', 'href' => '/money?tab=expenses'],
             'context' => ['last_intent' => 'spending_analysis'],
         ];
     }
 
-    private function handleExpenseDraft(string $raw, string $normalized, array $summary): array
+    private function handleExpenseDraft(User $user, string $raw, string $normalized): array
     {
         $amount = $this->extractFirstNumber($normalized);
         if ($amount === null || $amount < 0.01) {
             return [
                 'reply' => 'اكتب المبلغ اللي عايز تسجله بشكل واضح (مثلاً: «صرفت 85 جنيه كافيه»).',
-                'thinking_steps' => ['١. لم أجد مبلغاً صالحاً في الرسالة.'],
+                'thinking_steps' => ['لم يُذكر مبلغ صالح للتسجيل.'],
                 'intent' => 'expense_draft',
             ];
         }
         if ($amount > 999999999.99) {
             return [
                 'reply' => 'الحد الأقصى للمبلغ هو 999,999,999.99 ج.م، عشان كده ما قدرتش أجهز المصروف.',
-                'thinking_steps' => ['١. فحص حدود الأمان للمبلغ: تجاوز 999,999,999.99 ج.م.'],
+                'thinking_steps' => ['فحص حد الأمان للمبلغ: تجاوز 999,999,999.99 ج.م.'],
                 'intent' => 'expense_draft',
             ];
         }
 
-        $category = 'other';
-        $title = 'مصروف يومي';
-        if (preg_match('/(اكل|مطعم|كافيه|قهوه|فطار|غدا|عشا|سوبر ماركت)/u', $normalized)) {
-            $category = 'food';
-            $title = 'أكل ومشروبات';
-        } elseif (preg_match('/(اوبر|تاكسي|بنزين|مواصلات|مترو)/u', $normalized)) {
-            $category = 'transport';
-            $title = 'مواصلات';
-        } elseif (preg_match('/(كهربا|غاز|نت|فاتوره|فواتير|شحن)/u', $normalized)) {
-            $category = 'bills';
-            $title = 'فواتير';
-        } elseif (preg_match('/(دوا|صيدليه|دكتور|علاج)/u', $normalized)) {
-            $category = 'health';
-            $title = 'صحة وعلاج';
-        } elseif (preg_match('/(ايجار|سكن)/u', $normalized)) {
-            $category = 'housing';
-            $title = 'سكن';
-        } elseif (preg_match('/(سينما|خروجه|ترفيه)/u', $normalized)) {
-            $category = 'entertainment';
-            $title = 'ترفيه';
-        } elseif (preg_match('/(شوبينج|لبس|طلبات)/u', $normalized)) {
-            $category = 'shopping';
-            $title = 'تسوق';
+        // 1. فحص قاموس التصنيفات الثابت أولاً
+        $category = $this->detectCategoryFromText($normalized);
+        $aliasMatch = null;
+
+        // 2. البحث في ذاكرة الأسماء الشخصية للمستخدم (User Alias Memory)
+        $userAliases = AssistantUserAlias::where('user_id', $user->id)->get();
+        foreach ($userAliases as $al) {
+            if (str_contains($normalized, $al->alias_normalized)) {
+                $category = $al->category;
+                $aliasMatch = $al->alias_normalized;
+                break;
+            }
         }
 
+        // 3. استخراج الاسم المقترح للمصروف
+        $candidateAlias = $this->extractMerchantOrPlace($raw, $normalized);
+        $title = $candidateAlias ?: ($category ? self::CATEGORY_LABELS[$category] : 'مصروف يومي');
+
+        // 4. لو الاسم غير معروف وليس له تصنيف واضح: اطلب تعليمه مرة واحدة واحفظه في قاموس المستخدم
+        if ($category === null && $candidateAlias !== null) {
+            return [
+                'reply' => "مش عارف «{$candidateAlias}» ده تبع تصنيف إيه. اختار التصنيف الصح عشان أحفظهولك وأسجل الـ " . number_format($amount, 2) . ' ج.م على طول:',
+                'thinking_steps' => [
+                    "استخراج المبلغ (" . number_format($amount, 2) . " ج.م) واسم المكان «{$candidateAlias}».",
+                    'الاسم غير موجود في قاموس حسابك الشخصي بعد — طلب تعليم لمرة واحدة.',
+                ],
+                'intent' => 'expense_draft',
+                'alias_prompt' => [
+                    'alias' => $candidateAlias,
+                    'phrase' => $raw,
+                    'categories' => [
+                        ['id' => 'food', 'label' => 'أكل'],
+                        ['id' => 'transport', 'label' => 'مواصلات'],
+                        ['id' => 'shopping', 'label' => 'تسوق'],
+                        ['id' => 'bills', 'label' => 'فواتير'],
+                        ['id' => 'health', 'label' => 'صحة'],
+                        ['id' => 'other', 'label' => 'أخرى'],
+                    ],
+                ],
+            ];
+        }
+
+        $finalCategory = $category ?: 'other';
+        $catLabel = self::CATEGORY_LABELS[$finalCategory] ?? 'أخرى';
         $date = Carbon::today()->toDateString();
 
+        $thinking = [
+            'استخراج المبلغ (' . number_format($amount, 2) . " ج.م) والتصنيف ({$catLabel}).",
+        ];
+        if ($aliasMatch) {
+            $thinking[] = "تم التعرف تلقائياً على «{$aliasMatch}» من قاموسك المتعلّم!";
+        }
+        $thinking[] = 'تجهيز طلب الإذن الصريح قبل الحفظ.';
+
         return [
-            'reply' => 'جهزتلك المصروف: «' . $title . '» بمبلغ ' . number_format($amount, 2) . ' ج.م بتاريخ النهاردة. تسمحلي أسجله في حسابك؟',
-            'thinking_steps' => [
-                '١. استخراج المبلغ (' . number_format($amount, 2) . ' ج.م) والتصنيف (' . $category . ').',
-                '٢. التحقق من الحد الأقصى (999,999,999.99 ج.م): صالح.',
-                '٣. تجهيز طلب الإذن قبل الحفظ في المصروفات.',
-            ],
+            'reply' => "جهزتلك المصروف: «{$title}» ({$catLabel}) بمبلغ " . number_format($amount, 2) . ' ج.م بتاريخ النهاردة. تسمحلي أسجله؟',
+            'thinking_steps' => $thinking,
             'intent' => 'expense_draft',
             'permission_action' => [
                 'type' => 'create_expense',
                 'label' => 'اسمح بتسجيل المصروف',
-                'summary' => "{$title} — " . number_format($amount, 2) . ' ج.م',
+                'summary' => "{$title} ({$catLabel}) — " . number_format($amount, 2) . ' ج.م',
                 'payload' => [
                     'title' => $title,
                     'amount' => $amount,
-                    'category' => $category,
+                    'category' => $finalCategory,
                     'date' => $date,
                 ],
             ],
             'context' => ['last_intent' => 'expense_draft'],
         ];
+    }
+
+    private function detectCategoryFromText(string $n): ?string
+    {
+        if (preg_match('/(اكل|مطعم|كافيه|قهوه|فطار|غدا|عشا|سوبر ماركت|شاي|سندوتش)/u', $n)) return 'food';
+        if (preg_match('/(اوبر|تاكسي|بنزين|مواصلات|مترو|ميكروباص)/u', $n)) return 'transport';
+        if (preg_match('/(كهربا|غاز|نت|فاتوره|فواتير|شحن|رصيد|ميه)/u', $n)) return 'bills';
+        if (preg_match('/(دوا|صيدليه|دكتور|علاج|كشف)/u', $n)) return 'health';
+        if (preg_match('/(ايجار|سكن|صيانه)/u', $n)) return 'housing';
+        if (preg_match('/(سينما|خروجه|ترفيه|بلايستيشن)/u', $n)) return 'entertainment';
+        if (preg_match('/(شوبينج|لبس|طلبات|تسوق)/u', $n)) return 'shopping';
+        return null;
+    }
+
+    private function extractMerchantOrPlace(string $raw, string $normalized): ?string
+    {
+        if (preg_match('/(?:عند|من|في|لـ|ل)\s+([\p{Arabic}a-zA-Z0-9\s]{2,25})/u', $normalized, $m)) {
+            $candidate = trim(preg_replace('/\b(جنيه|النهارده|امبارح|بكره)\b/u', '', $m[1]));
+            if (mb_strlen($candidate, 'UTF-8') >= 2 && !is_numeric($candidate)) {
+                return $candidate;
+            }
+        }
+        return null;
     }
 
     private function handlePlanCreateDraft(User $user, string $raw, string $normalized, array $summary): array
@@ -428,28 +662,17 @@ class AssistantService
         elseif (preg_match('/(جيم|رياضه|تمرين|وزن|صحه)/u', $normalized)) $domain = 'fitness';
 
         $days = 30;
-        if (preg_match('/(\d+)\s*(يوم|ايام)/u', $normalized, $m)) {
-            $days = max(3, min(365, (int) $m[1]));
-        } elseif (preg_match('/(\d+)\s*(اسبوع|اسابيع)/u', $normalized, $m)) {
-            $days = max(7, min(365, (int) $m[1] * 7));
-        } elseif (preg_match('/(\d+)\s*(شهر|شهور)/u', $normalized, $m)) {
-            $days = max(14, min(365, (int) $m[1] * 30));
-        } elseif (str_contains($normalized, 'اسبوعين')) {
-            $days = 14;
-        } elseif (str_contains($normalized, 'شهرين')) {
-            $days = 60;
-        } elseif (str_contains($normalized, 'اسبوع')) {
-            $days = 7;
-        }
+        if (preg_match('/(\d+)\s*(يوم|ايام)/u', $normalized, $m)) $days = max(3, min(365, (int) $m[1]));
+        elseif (preg_match('/(\d+)\s*(اسبوع|اسابيع)/u', $normalized, $m)) $days = max(7, min(365, (int) $m[1] * 7));
+        elseif (preg_match('/(\d+)\s*(شهر|شهور)/u', $normalized, $m)) $days = max(14, min(365, (int) $m[1] * 30));
+        elseif (str_contains($normalized, 'اسبوعين')) $days = 14;
+        elseif (str_contains($normalized, 'شهرين')) $days = 60;
+        elseif (str_contains($normalized, 'اسبوع')) $days = 7;
 
         $dailyMinutes = 30;
-        if (preg_match('/(\d+)\s*(دقيقه|دقايق)/u', $normalized, $m)) {
-            $dailyMinutes = max(15, min(180, (int) $m[1]));
-        } elseif (str_contains($normalized, 'نص ساعه')) {
-            $dailyMinutes = 30;
-        } elseif (str_contains($normalized, 'ساعه')) {
-            $dailyMinutes = 60;
-        }
+        if (preg_match('/(\d+)\s*(دقيقه|دقايق)/u', $normalized, $m)) $dailyMinutes = max(15, min(180, (int) $m[1]));
+        elseif (str_contains($normalized, 'نص ساعه')) $dailyMinutes = 30;
+        elseif (str_contains($normalized, 'ساعه')) $dailyMinutes = 60;
 
         $targetAmount = null;
         if ($domain === 'finance') {
@@ -462,41 +685,18 @@ class AssistantService
         $totalHours = max(2, (int) round(($days * $dailyMinutes) / 60));
         $startDate = Carbon::today()->toDateString();
         $deadline = Carbon::today()->addDays($days - 1)->toDateString();
-
         $cleanTitle = preg_replace('/^(عايز|محتاج|اعمل|اعملي|ابني)\s+(اعمل\s+)?(خطه\s+)?(عشان\s+|لـ?\s*)?/u', '', $raw);
         $cleanTitle = mb_substr(trim($cleanTitle ?: $raw), 0, 80, 'UTF-8');
 
         $existingActive = Goal::where('user_id', $user->id)->where('status', 'active')->first();
+        $patterns = $this->goalService->detectPatterns($user->id);
+        $bestTimeHint = ($patterns['total_completed'] ?? 0) > 0 ? " أنسب وقت لإنجازك حسب سلوكك: {$patterns['best_time']}." : '';
         $playbooks = $this->goalService->getPlaybooks();
         $domainLabel = $playbooks[$domain]['name'] ?? 'هدف عام';
 
-        $thinking = [
-            "١. تحديد المجال المناسب: {$domainLabel}.",
-            "٢. حساب الجدول: {$days} يوم بمعدل {$dailyMinutes} دقيقة/يوم (إجمالي {$totalHours} ساعة).",
-            $existingActive
-                ? "٣. فحص التعارض: يوجد هدف نشط «{$existingActive->title}» — سيتم تنبيه المستخدم لأرشفته قبل الاعتماد."
-                : '٣. فحص التعارض: لا يوجد هدف نشط متعارض.',
-        ];
-
-        $warning = null;
-        if ($targetAmount !== null && ($summary['salary']['is_set'] ?? false)) {
-            $availMonth = (float) ($summary['budget']['available_month'] ?? 0);
-            $months = max(1, (int) ceil($days / 30));
-            $neededPerMonth = round($targetAmount / $months, 0);
-            if ($availMonth > 0 && $neededPerMonth > $availMonth) {
-                $warning = "ملاحظة مالية: الادخار المطلوب ({$neededPerMonth} ج.م/شهر) أعلى من المتاح حالياً ({$availMonth} ج.م/شهر) — تقدر تطول المدة لو حابب.";
-            }
-            $thinking[] = "٤. مطابقة المبلغ المستهدف مع صافي المرتب الشهري.";
-        } else {
-            $thinking[] = '٤. تجهيز كارت الإذن الصريح قبل إنشاء الهدف والمهام.';
-        }
-
-        $reply = "جهزتلك خطة «{$cleanTitle}» ({$domainLabel}): {$days} مهمة يومية لمدة {$dailyMinutes} دقيقة، وتوصل يوم {$deadline}.";
+        $reply = "جهزتلك خطة «{$cleanTitle}» ({$domainLabel}): {$days} مهمة يومية لمدة {$dailyMinutes} دقيقة، وتوصل يوم {$deadline}.{$bestTimeHint}";
         if ($existingActive) {
             $reply .= " تنبيه: هدفك الحالي «{$existingActive->title}» هيتأرشف مش هيتحذف.";
-        }
-        if ($warning) {
-            $reply .= " {$warning}";
         }
         $reply .= ' تسمحلي أعتمد الخطة وأنزلك المهام؟';
 
@@ -517,7 +717,11 @@ class AssistantService
 
         return [
             'reply' => $reply,
-            'thinking_steps' => $thinking,
+            'thinking_steps' => [
+                "تحديد المجال ({$domainLabel}) وحساب الوتيرة ({$days} يوم × {$dailyMinutes} دقيقة).",
+                'مراعاة نمط إنجازك الشخصي والهدف النشط الحالي.',
+                'تجهيز كارت الإذن الصريح قبل الإنشاء.',
+            ],
             'intent' => 'plan_create_draft',
             'permission_action' => $action,
             'context' => [
@@ -537,18 +741,12 @@ class AssistantService
         if (empty($payload)) return null;
 
         $days = Carbon::parse($payload['start_date'])->diffInDays(Carbon::parse($payload['deadline'])) + 1;
-        if (preg_match('/(\d+)\s*(يوم|ايام)/u', $normalized, $m)) {
-            $days = max(3, min(365, (int) $m[1]));
-        } elseif (preg_match('/(\d+)\s*(اسبوع|اسابيع)/u', $normalized, $m)) {
-            $days = max(7, min(365, (int) $m[1] * 7));
-        } elseif (preg_match('/(\d+)\s*(شهر|شهور)/u', $normalized, $m)) {
-            $days = max(14, min(365, (int) $m[1] * 30));
-        }
+        if (preg_match('/(\d+)\s*(يوم|ايام)/u', $normalized, $m)) $days = max(3, min(365, (int) $m[1]));
+        elseif (preg_match('/(\d+)\s*(اسبوع|اسابيع)/u', $normalized, $m)) $days = max(7, min(365, (int) $m[1] * 7));
+        elseif (preg_match('/(\d+)\s*(شهر|شهور)/u', $normalized, $m)) $days = max(14, min(365, (int) $m[1] * 30));
 
         $dailyMinutes = (int) ($payload['daily_minutes'] ?? 30);
-        if (preg_match('/(\d+)\s*(دقيقه|دقايق)/u', $normalized, $m)) {
-            $dailyMinutes = max(15, min(180, (int) $m[1]));
-        }
+        if (preg_match('/(\d+)\s*(دقيقه|دقايق)/u', $normalized, $m)) $dailyMinutes = max(15, min(180, (int) $m[1]));
 
         $payload['daily_minutes'] = $dailyMinutes;
         $payload['total_hours'] = max(2, (int) round(($days * $dailyMinutes) / 60));
@@ -562,12 +760,8 @@ class AssistantService
         ];
 
         return [
-            'reply' => "عدّلت المسودة زي ما طلبت: «{$payload['title']}» في {$days} يوم ({$dailyMinutes} دقيقة/يوم)، وتوصل يوم {$payload['deadline']}. تسمحلي أعتمدها؟",
-            'thinking_steps' => [
-                '١. استرجاع مسودة الخطة من ذاكرة المحادثة.',
-                "٢. تعديل المدة إلى {$days} يوم والالتزام اليومي إلى {$dailyMinutes} دقيقة.",
-                '٣. تحديث تاريخ الوصول وإعادة عرض كارت الإذن.',
-            ],
+            'reply' => "عدّلت المسودة: «{$payload['title']}» في {$days} يوم ({$dailyMinutes} دقيقة/يوم)، وتوصل يوم {$payload['deadline']}. تسمحلي أعتمدها؟",
+            'thinking_steps' => ["تعديل مسودة الخطة من الذاكرة إلى {$days} يوم و{$dailyMinutes} دقيقة/يوم."],
             'intent' => 'plan_create_draft',
             'permission_action' => $updatedAction,
             'context' => [
@@ -584,10 +778,9 @@ class AssistantService
         if (!$goal) {
             return [
                 'reply' => 'لسه معندكش هدف نشط حالياً. قولي عايز توصل لإيه وأنا أجهزلك الخطة في ثواني.',
-                'thinking_steps' => ['١. فحص الأهداف النشطة: لا يوجد هدف نشط حالياً.'],
+                'thinking_steps' => ['لا يوجد هدف نشط حالياً.'],
                 'intent' => 'plan_status',
                 'link' => ['label' => 'افتح خطتي', 'href' => '/plan'],
-                'context' => ['last_intent' => 'plan_status'],
             ];
         }
 
@@ -606,14 +799,10 @@ class AssistantService
 
         return [
             'reply' => $reply,
-            'thinking_steps' => [
-                '١. سحب بيانات الهدف النشط من مصدر الحقيقة الموحد (/api/summary).',
-                "٢. تطابق الإحصائيات: {$done} من {$total} مهمة ({$pct}%).",
-                '٣. فحص مهام اليوم المتبقية.',
-            ],
+            'thinking_steps' => ["سحب حالة الهدف من مصدر الحقيقة الموحد: {$done} من {$total} ({$pct}%)."],
             'intent' => 'plan_status',
             'link' => ['label' => 'افتح خطتي', 'href' => '/plan'],
-            'context' => ['last_intent' => 'plan_status', 'last_domain' => $goal->domain],
+            'context' => ['last_intent' => 'plan_status'],
         ];
     }
 
@@ -625,17 +814,14 @@ class AssistantService
         if (!$task) {
             return [
                 'reply' => 'معندكش مهام متبقية دلوقتي — خد راحة ومكملين بكرة.',
-                'thinking_steps' => ['١. البحث عن أصغر مهمة معلقة: لا توجد مهام متبقية.'],
+                'thinking_steps' => ['لا توجد مهام معلقة حالياً.'],
                 'intent' => 'low_energy',
             ];
         }
 
         return [
-            'reply' => "ولا يهمك، المهم نحافظ على سلسلتك ({$stats['streak']} يوم). دي أصغر خطوة النهاردة: «{$task->title}» ({$task->duration_minutes} دقيقة بس). تحب نخلصها أو تفتحها؟",
-            'thinking_steps' => [
-                '١. اكتشاف حالة طاقة منخفضة.',
-                '٢. اختيار أصغر مهمة من حيث المدة لحماية الستريك.',
-            ],
+            'reply' => "ولا يهمك، نحافظ على سلسلتك ({$stats['streak']} يوم). دي أصغر خطوة النهاردة: «{$task->title}» ({$task->duration_minutes} دقيقة بس). تحب نخلصها؟",
+            'thinking_steps' => ['اختيار أصغر مهمة معلقة لحماية السلسلة اليومية.'],
             'intent' => 'low_energy',
             'permission_action' => [
                 'type' => 'complete_task',
@@ -643,38 +829,30 @@ class AssistantService
                 'summary' => $task->title,
                 'payload' => ['task_id' => $task->id],
             ],
-            'context' => ['last_intent' => 'low_energy'],
         ];
     }
 
     private function handleRebalanceDraft(User $user, array $summary): array
     {
         $goal = $summary['active_goal'] ?? null;
-        if (!$goal) {
-            return $this->handlePlanStatus($user, $summary);
-        }
+        if (!$goal) return $this->handlePlanStatus($user, $summary);
 
-        $todayStr = Carbon::today()->toDateString();
         $overdueCount = GoalTask::where('goal_id', $goal->id)
             ->where('status', '!=', 'completed')
-            ->whereDate('scheduled_date', '<', $todayStr)
+            ->whereDate('scheduled_date', '<', Carbon::today()->toDateString())
             ->count();
 
         if ($overdueCount === 0) {
             return [
-                'reply' => "جدول «{$goal->title}» منتظم ومفيش أي مهام متأخرة من أيام فاتت.",
-                'thinking_steps' => ['١. فحص المهام المتأخرة للهدف النشط: 0 مهام متأخرة.'],
+                'reply' => "جدول «{$goal->title}» منتظم ومفيش أي مهام متأخرة.",
+                'thinking_steps' => ['عدد المهام الفائتة: 0.'],
                 'intent' => 'rebalance_draft',
             ];
         }
 
         return [
-            'reply' => "عندك {$overdueCount} مهام فاتوا في «{$goal->title}». تسمحلي أعيد توزيعهم بهدوء على الأيام الجاية عشان متتضغطش؟",
-            'thinking_steps' => [
-                "١. اكتشاف {$overdueCount} مهام مجدولة قبل النهاردة.",
-                '٢. تجهيز خطة إعادة التوزيع على الأيام المتبقية حتى الموعد النهائي.',
-                '٣. طلب الإذن قبل تعديل الجدول.',
-            ],
+            'reply' => "عندك {$overdueCount} مهام فاتوا في «{$goal->title}». تسمحلي أعيد توزيعهم على الأيام الجاية عشان متتضغطش؟",
+            'thinking_steps' => ["اكتشاف {$overdueCount} مهام متأخرة وطلب إذن إعادة التوزيع."],
             'intent' => 'rebalance_draft',
             'permission_action' => [
                 'type' => 'rebalance_goal',
@@ -682,7 +860,6 @@ class AssistantService
                 'summary' => "إعادة جدولة {$overdueCount} مهام فائتة",
                 'payload' => ['goal_id' => $goal->id],
             ],
-            'context' => ['last_intent' => 'rebalance_draft'],
         ];
     }
 
@@ -697,18 +874,14 @@ class AssistantService
         if (!$task) {
             return [
                 'reply' => 'معندكش مهام معلقة حالياً عشان أقسمها.',
-                'thinking_steps' => ['١. فحص المهام المعلقة: لا توجد مهام حالياً.'],
+                'thinking_steps' => ['لا توجد مهام معلقة حالياً.'],
                 'intent' => 'split_task_draft',
             ];
         }
 
         return [
-            'reply' => "شايف إن «{$task->title}» ({$task->duration_minutes} دقيقة) تقيلة شوية. تسمحلي أقسمها لـ 3 خطوات صغيرة تبدأ بـ 5 دقايق بس؟",
-            'thinking_steps' => [
-                '١. اختيار المهمة الأعلى تأجيلاً أو الأثقل مدة.',
-                '٢. تجهيز تقسيم المهمة لـ 3 خطوات متدرجة بدون تضخيم الـ XP.',
-                '٣. طلب الإذن قبل استبدال المهمة.',
-            ],
+            'reply' => "شايف إن «{$task->title}» ({$task->duration_minutes} دقيقة) تقيلة شوية. تسمحلي أقسمها لـ 3 خطوات صغيرة تبدأ بـ 5 دقايق؟",
+            'thinking_steps' => ['اختيار أثقل مهمة معلقة وتجهيز تقسيمها لـ 3 خطوات متساوية الـ XP.'],
             'intent' => 'split_task_draft',
             'permission_action' => [
                 'type' => 'split_task',
@@ -716,31 +889,27 @@ class AssistantService
                 'summary' => $task->title . ' ➔ 3 خطوات',
                 'payload' => ['task_id' => $task->id],
             ],
-            'context' => ['last_intent' => 'split_task_draft'],
         ];
     }
 
     private function handleRewardsStatus(User $user): array
     {
         $available = $this->goalService->getAvailableXp($user->id);
-        $nextReward = GoalReward::where('user_id', $user->id)
-            ->where('is_claimed', false)
-            ->orderBy('xp_required')
-            ->first();
+        $nextReward = GoalReward::where('user_id', $user->id)->where('is_claimed', false)->orderBy('xp_required')->first();
 
         $reply = "معاك حالياً {$available} XP متاحة للاستبدال.";
         if ($nextReward) {
             $diff = max(0, $nextReward->xp_required - $available);
             $reply .= $diff === 0
-                ? " تقدر تستلم مكافأتك «{$nextReward->title}» دلوقتي من تبويب التقدّم!"
+                ? " تقدر تستلم مكافأتك «{$nextReward->title}» دلوقتي!"
                 : " ناقصك {$diff} نقطة عشان تستلم «{$nextReward->title}».";
         }
 
         return [
             'reply' => $reply,
-            'thinking_steps' => ['١. حساب الرصيد المتاح (النقاط المكتسبة - المستبدلة).', '٢. مقارنة الرصيد بأقرب مكافأة غير مستلمة.'],
+            'thinking_steps' => ['حساب رصيد النقاط المتاح ومقارنته بأقرب مكافأة.'],
             'intent' => 'rewards_status',
-            'link' => ['label' => 'افتح التقدّم والمكافآت', 'href' => '/plan'],
+            'link' => ['label' => 'افتح المكافآت', 'href' => '/plan'],
         ];
     }
 
@@ -754,7 +923,7 @@ class AssistantService
         if ($keyword === '') {
             return [
                 'reply' => 'اكتب اسم المجال اللي عايزني أبحثلك فيه (مثلاً: «دور على ترندات التجارة الإلكترونية»).',
-                'thinking_steps' => ['١. فهم النية: بحث ترندات وأفكار محتوى.', '٢. مطلوب تحديد الموضوع.'],
+                'thinking_steps' => ['مطلوب تحديد اسم المجال للبحث.'],
                 'intent' => 'studio_research',
             ];
         }
@@ -763,28 +932,27 @@ class AssistantService
         $format = (str_contains($normalized, 'شورتس') || str_contains($normalized, 'ريلز')) ? 'shorts' : 'all';
 
         try {
-            $res = $this->studioService->research($user, $keyword, $region, $format);
+            // تم إصلاح اسم الدالة الصحيح researchTopic
+            $res = $this->studioService->researchTopic($user, $keyword, $region, $format);
             $ideas = array_slice($res['ideas'] ?? [], 0, 3);
             $topTitle = $ideas[0]['title'] ?? "أفكار حول {$keyword}";
             $topHook = $ideas[0]['hook'] ?? '';
             $sugCount = count($res['suggestions'] ?? []);
 
             return [
-                'reply' => "حللت بحث الجمهور ({$sugCount} مؤشر بحث) والفيديوهات الصاعدة في «{$keyword}». أقوى فكرة مقترحة الآن: «{$topTitle}»" . ($topHook ? " — البداية: {$topHook}" : ''),
+                'reply' => "حللت بحث الجمهور ({$sugCount} مؤشر بحث) والفيديوهات الصاعدة في «{$keyword}». أقوى فكرة مقترحة: «{$topTitle}»" . ($topHook ? " — البداية: {$topHook}" : ''),
                 'thinking_steps' => [
-                    "١. استخراج الموضوع ({$keyword}) والسوق ({$region}).",
-                    '٢. سحب اقتراحات البحث الحية والفيديوهات المتفوقة.',
-                    '٣. ترشيح الفكرة الأعلى جاذبية مع إمكانية إضافتها لخطتك.',
+                    "سحب اقتراحات يوتيوب وترندات {$region} لموضوع «{$keyword}».",
+                    'تقييم الأفكار الأعلى جاذبية وترشيح الأفضل.',
                 ],
                 'intent' => 'studio_research',
-                'ideas' => $ideas,
                 'link' => ['label' => 'افتح أدوات المحتوى كاملة', 'href' => '/goals/studio?tab=research&domain=content'],
                 'context' => ['last_intent' => 'studio_research', 'last_topic' => $keyword],
             ];
         } catch (\Throwable) {
             return [
-                'reply' => "جربت أبحث في «{$keyword}» وحصلت مشكلة مؤقتة في الاتصال، تقدر تفتح أدوات المحتوى وتجرب البحث من هناك.",
-                'thinking_steps' => ['١. تعذر جلب بيانات البحث الخارجية حالياً.'],
+                'reply' => "تعذر جلب نتائج البحث لـ «{$keyword}» مؤقتاً، تقدر تجرب من صفحة الأدوات مباشرة.",
+                'thinking_steps' => ['فشل مؤقت في الاتصال بمصادر البحث الخارجية.'],
                 'intent' => 'studio_research',
                 'link' => ['label' => 'افتح أدوات المحتوى', 'href' => '/goals/studio'],
             ];
@@ -800,7 +968,7 @@ class AssistantService
         if (!$url && mb_strlen((string) $notes) < 10) {
             return [
                 'reply' => 'ابعت رابط فيديو اليوتيوب أو الصق ملاحظات الدرس، وهلخصهولك وأجهزلك جدول مراجعة (3 / 7 / 21 يوم).',
-                'thinking_steps' => ['١. فهم النية: تلخيص درس وجدولة المراجعة المتباعدة.'],
+                'thinking_steps' => ['في انتظار رابط الفيديو أو نص الدرس للتلخيص.'],
                 'intent' => 'study_summarize',
             ];
         }
@@ -813,11 +981,7 @@ class AssistantService
 
             return [
                 'reply' => $reply,
-                'thinking_steps' => [
-                    '١. فحص الرابط والتحقق من أمان المصدر.',
-                    '٢. استخراج النقاط الرئيسية والفصول من محتوى الدرس.',
-                    '٣. تجهيز إذن جدولة المراجعة المتباعدة (3 / 7 / 21 يوم).',
-                ],
+                'thinking_steps' => ['فحص أمان الرابط واستخراج النقاط الرئيسية وتجهيز جدول المراجعة المتباعدة.'],
                 'intent' => 'study_summarize',
                 'permission_action' => [
                     'type' => 'schedule_spaced_repetition',
@@ -829,7 +993,7 @@ class AssistantService
         } catch (\Throwable $e) {
             return [
                 'reply' => $e->getMessage() ?: 'تعذر تلخيص هذا الرابط، تأكد إنه رابط يوتيوب صحيح.',
-                'thinking_steps' => ['١. فشل التحقق من الرابط أو استخراج البيانات.'],
+                'thinking_steps' => ['فشل التحقق من الرابط.'],
                 'intent' => 'study_summarize',
             ];
         }
@@ -839,76 +1003,61 @@ class AssistantService
     {
         if (str_contains($normalized, 'قسط')) {
             return [
-                'reply' => 'عشان تضيف قسط: افتح «الفلوس» ➔ اختار تبويب «أقساط» ➔ اضغط «+ أضف قسط» وحدد القيمة وتاريخ أول استحقاق، وهنخصمه من حساب المتبقي تلقائياً.',
-                'thinking_steps' => ['١. توجيه المستخدم لشاشة الأقساط داخل الفلوس.'],
+                'reply' => 'عشان تضيف قسط: افتح «الفلوس» ➔ تبويب «أقساط» ➔ «+ أضف قسط» وحدد القيمة وتاريخ الاستحقاق.',
+                'thinking_steps' => ['توجيه لصفحة الأقساط داخل شاشة الفلوس.'],
                 'intent' => 'app_guide',
                 'link' => ['label' => 'روح للأقساط', 'href' => '/money?tab=installments'],
             ];
         }
 
         return [
-            'reply' => 'ابدأ بخطوتين بسيطتين: ١) سجل مرتبك ويوم القبض في «الفلوس» عشان تعرف رقم «فاضل لك النهاردة»، ٢) قولي هنا عايز توصل لإيه وأنا أجهزلك خطتك اليومية بضغطة واحدة.',
-            'thinking_steps' => ['١. تبسيط خطوات البداية للمستخدم الجديد في نقطتين عمليتين.'],
+            'reply' => 'ابدأ بخطوتين: ١) سجّل مرتبك ويوم القبض في «الفلوس»، ٢) قولي هنا عايز توصل لإيه وأنا أجهزلك خطتك اليومية بضغطة واحدة.',
+            'thinking_steps' => ['توضيح خطوات البداية السريعة في التطبيق.'],
             'intent' => 'app_guide',
             'link' => ['label' => 'افتح شاشة الفلوس', 'href' => '/money'],
         ];
     }
 
-    private function handleGreeting(User $user, array $summary): array
+    /**
+     * التعامل الذكي مع العبارات غير المؤكدة أو الخارجة عن النطاق + التعلّم النشط
+     */
+    private function handleAmbiguousOrUnknown(string $raw, array $nlpResult, bool $isAmbiguous): array
     {
-        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
-        $remToday = number_format((float) ($summary['budget']['remaining_today'] ?? 0), 0);
-        $done = (int) ($summary['today_tasks']['completed'] ?? 0);
-        $total = (int) ($summary['today_tasks']['total'] ?? 0);
+        $candidates = array_slice($nlpResult['candidates'] ?? [], 0, 2);
 
-        $reply = "أهلاً بيك يا {$firstName}! أنا تمام وجاهز أساعدك.";
-        if ($summary['salary']['is_set'] ?? false) {
-            $reply .= " فاضل لك النهاردة {$remToday} ج.م، ومهامك {$done} من {$total}. تحب نبدأ بإيه؟";
-        } else {
-            $reply .= ' قولي عايز نرتب مصاريفك ولا نعمل خطة هدف جديدة؟';
+        if ($isAmbiguous && !empty($candidates)) {
+            $options = array_map(fn ($c) => [
+                'intent' => $c['intent'],
+                'label' => $c['label'],
+                'phrase' => $raw,
+            ], $candidates);
+
+            return [
+                'reply' => "مش متأكد 100% تقصد إيه بـ «{$raw}». اختار المعنى الصح عشان أرد عليك وأتعلّم الكلمة دي للمرات الجاية:",
+                'thinking_steps' => [
+                    'نسبة الثقة غير كافية لحسم معنى واحد (' . ($nlpResult['confidence'] ?? 0) . '%).',
+                    'عرض أقرب احتمالين للتعلّم النشط من المستخدم.',
+                ],
+                'intent' => 'ambiguous',
+                'clarify_options' => $options,
+            ];
         }
 
-        return [
-            'reply' => $reply,
-            'thinking_steps' => ['١. الترحيب بالمستخدم وقراءة ملخص يومه السريع.'],
-            'intent' => 'greeting',
-        ];
-    }
-
-    private function handleIdentity(User $user): array
-    {
-        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
-        return [
-            'reply' => "أنا مساعد VANTA الشخصي يا {$firstName}. أقدر أحسبلك فاضل لك كام النهاردة، أتابع أقساطك، أحسبلك تأثير أي شراء قبل ما تدفع، وأعملك خطة كاملة لأي هدف بعد ما آخد إذنك.",
-            'thinking_steps' => ['١. التعريف بهوية المساعد وقدراته الأساسية في الماليات والأهداف.'],
-            'intent' => 'identity',
-        ];
-    }
-
-    private function handleThanks(User $user): array
-    {
-        $firstName = explode(' ', trim((string) $user->name))[0] ?: 'صديقي';
-        return [
-            'reply' => "العفو يا {$firstName}! تحت أمرك في أي وقت لو حابب تراجع ميزانيتك أو تعدّل خطتك.",
-            'thinking_steps' => ['١. الرد على الشكر والحفاظ على سياق المحادثة.'],
-            'intent' => 'thanks',
-        ];
-    }
-
-    private function handleSmartOverview(User $user, string $raw, array $summary): array
-    {
-        $thinking = [
-            '١. تحليل الرسالة ومحاولة ربطها ببيانات الحساب أو الأهداف.',
-            '٢. لم تتطابق مع أمر مالي أو هدفي محدد — تقديم توجيه واضح بناءً على الرسالة.',
+        // خارج النطاق تماماً — اعتراف صريح مع اقتراح التعلّم لو المقصود أمر داخل التطبيق
+        $fallbackOptions = [
+            ['intent' => 'daily_budget', 'label' => 'فاضلي كام النهاردة؟', 'phrase' => $raw],
+            ['intent' => 'root_cause_budget', 'label' => 'فلوسي راحت فين؟', 'phrase' => $raw],
+            ['intent' => 'plan_create_draft', 'label' => 'اعمل خطة لهدف جديد', 'phrase' => $raw],
         ];
 
-        $short = mb_substr(trim($raw), 0, 40, 'UTF-8');
-        $reply = "فهمت رسالتك «{$short}»، بس عشان أساعدك صح قولي حاجة محددة زي: «عليا كام النهاردة؟»، «صرفت 85 جنيه كافيه»، أو «عايز أعمل خطة أتعلم برمجة في شهر».";
-
         return [
-            'reply' => $reply,
-            'thinking_steps' => $thinking,
-            'intent' => 'smart_overview',
+            'reply' => "أنا مساعد VANTA الشخصي المتخصص في فلوسك وأقساطك وأهدافك اليومية، ومقدرتش أربط جملة «{$raw}» بحسابك. لو قصدك حاجة في البرنامج اختارها من هنا عشان أتعلّم أسلوب كلامك:",
+            'thinking_steps' => [
+                'درجة التطابق أقل من عتبة الثقة الدنيا (' . ($nlpResult['confidence'] ?? 0) . '%).',
+                'الالتزام بعدم التخمين وتوضيح نطاق التخصص مع إتاحة التعليم السريع.',
+            ],
+            'intent' => 'out_of_domain',
+            'clarify_options' => $fallbackOptions,
         ];
     }
 
@@ -918,7 +1067,6 @@ class AssistantService
         $domain = in_array($payload['domain'] ?? 'general', $allowedDomains, true) ? $payload['domain'] : 'general';
 
         $goal = DB::transaction(function () use ($user, $payload, $domain) {
-            // أرشفة أي هدف نشط سابق بدل حذفه للحفاظ على الاتساق مع شاشة خطتي
             Goal::where('user_id', $user->id)->where('status', 'active')->update(['status' => 'archived']);
 
             $goal = Goal::create([

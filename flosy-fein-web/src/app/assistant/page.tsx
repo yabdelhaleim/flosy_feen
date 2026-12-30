@@ -12,6 +12,8 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  intent?: string;
+  confidence?: number;
   thinking?: string[];
   permissionAction?: {
     type: string;
@@ -21,17 +23,34 @@ interface ChatMessage {
   } | null;
   actionStatus?: "pending" | "executed" | "cancelled";
   executedRedirect?: { href: string; label: string } | null;
+  clarifyOptions?: { intent: string; label: string; phrase: string }[] | null;
+  aliasPrompt?: {
+    alias: string;
+    phrase: string;
+    categories: { id: string; label: string }[];
+  } | null;
+  candidates?: { intent: string; label: string }[] | null;
+  originalPhrase?: string;
+  learnedNote?: string;
   link?: { label: string; href: string } | null;
 }
 
 const QUICK_PROMPTS = [
   "عليا كام النهاردة؟",
+  "ليه فاضلي قليل؟",
   "فاضلي كام أصرفه النهاردة؟",
   "عايز أعمل خطة أتعلم برمجة في شهر",
   "لو اشتريت حاجة بـ 500 جنيه هيحصل إيه؟",
   "وصلت لفين في هدفي؟",
   "طاقتي تعبانة النهاردة",
-  "رتبلي المهام المتأخرة",
+];
+
+const FALLBACK_TEACH_INTENTS = [
+  { intent: "daily_budget", label: "فاضلي كام النهاردة؟" },
+  { intent: "account_due", label: "الأقساط والالتزامات" },
+  { intent: "root_cause_budget", label: "فلوسي راحت فين؟" },
+  { intent: "plan_create_draft", label: "بناء خطة هدف" },
+  { intent: "plan_status", label: "متابعة هدفي ومهامي" },
 ];
 
 export default function AssistantPage() {
@@ -42,6 +61,7 @@ export default function AssistantPage() {
   const [sending, setSending] = useState(false);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
+  const [correctionOpenId, setCorrectionOpenId] = useState<string | null>(null);
   const [context, setContext] = useState<Record<string, any>>({});
   const [toast, setToast] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -57,10 +77,14 @@ export default function AssistantPage() {
       return;
     }
 
-    summaryApi
-      .get()
-      .then((s) => {
-        setSummary(s);
+    Promise.all([summaryApi.get().catch(() => null), assistantApi.history().catch(() => [])]).then(
+      ([s, hist]) => {
+        if (s) setSummary(s);
+        if (Array.isArray(hist) && hist.length > 0) {
+          setMessages(hist);
+          return;
+        }
+
         const welcomeText = !s?.salary?.is_set
           ? "أهلاً بيك! قولّي مرتبك أو اكتبلي عايز توصل لإيه في الشهر ده وأنا أجهزلك الخطة."
           : !s?.active_goal
@@ -78,21 +102,34 @@ export default function AssistantPage() {
             text: welcomeText,
           },
         ]);
-      })
-      .catch(() => {
-        setMessages([
-          {
-            id: "welcome",
-            role: "assistant",
-            text: "أهلاً بيك! اسألني عن فلوسك أو قولي عايز توصل لإيه وأنا أجهزلك الخطة.",
-          },
-        ]);
-      });
+      }
+    );
   }, [router]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
+
+  const appendBotResponse = (res: any) => {
+    if (res?.context) setContext(res.context);
+    const botMsg: ChatMessage = {
+      id: res?.message_id || `a-${Date.now()}`,
+      role: "assistant",
+      text: res?.reply || "تم.",
+      intent: res?.intent,
+      confidence: res?.confidence,
+      thinking: res?.thinking_steps || [],
+      permissionAction: res?.permission_action || null,
+      actionStatus: res?.permission_action ? "pending" : undefined,
+      clarifyOptions: res?.clarify_options || null,
+      aliasPrompt: res?.alias_prompt || null,
+      candidates: res?.candidates || null,
+      originalPhrase: res?.original_phrase,
+      learnedNote: res?.learned_note,
+      link: res?.link || null,
+    };
+    setMessages((prev) => [...prev, botMsg]);
+  };
 
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
@@ -109,18 +146,7 @@ export default function AssistantPage() {
 
     try {
       const res = await assistantApi.chat(text, context);
-      if (res?.context) setContext(res.context);
-
-      const botMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        text: res?.reply || "تم.",
-        thinking: res?.thinking_steps || [],
-        permissionAction: res?.permission_action || null,
-        actionStatus: res?.permission_action ? "pending" : undefined,
-        link: res?.link || null,
-      };
-      setMessages((prev) => [...prev, botMsg]);
+      appendBotResponse(res);
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -135,13 +161,55 @@ export default function AssistantPage() {
     }
   };
 
+  const handleTeachIntent = async (
+    msg: ChatMessage,
+    chosenIntent: string,
+    wrongIntent?: string
+  ) => {
+    if (sending || !msg.originalPhrase) return;
+    setSending(true);
+    setCorrectionOpenId(null);
+    try {
+      const res = await assistantApi.learn({
+        phrase: msg.originalPhrase,
+        intent: chosenIntent,
+        wrong_intent: wrongIntent,
+      });
+      appendBotResponse(res);
+      showToast("اتعلّمتها! هفهمها أسرع المرة الجاية");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر حفظ التعليم");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleTeachAlias = async (msg: ChatMessage, categoryId: string) => {
+    if (sending || !msg.aliasPrompt) return;
+    setSending(true);
+    try {
+      const res = await assistantApi.learn({
+        alias: msg.aliasPrompt.alias,
+        category: categoryId,
+        phrase: msg.aliasPrompt.phrase,
+      });
+      appendBotResponse(res);
+      showToast("اتحفظت في قاموسك");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر حفظ التصنيف");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const handleGrantPermission = async (msg: ChatMessage) => {
     if (!msg.permissionAction || executingId) return;
     setExecutingId(msg.id);
     try {
       const res = await assistantApi.execute(
         msg.permissionAction.type,
-        msg.permissionAction.payload
+        msg.permissionAction.payload,
+        msg.id
       );
       const resultData = res?.data || {};
       setMessages((prev) =>
@@ -192,7 +260,6 @@ export default function AssistantPage() {
         }
       />
 
-      {/* شريط سياق حي من سطر واحد يثبت أن المساعد يقرأ بيانات الحساب الحقيقية */}
       {summary && (
         <div className="px-4 py-2 bg-[#141414] border-b border-[#2A2A2A] flex items-center justify-between text-[11px] font-semibold text-[#9A9A9A] font-display tabular-nums">
           <span>
@@ -210,11 +277,11 @@ export default function AssistantPage() {
         </div>
       )}
 
-      {/* مساحة المحادثة */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-36">
         {messages.map((msg) => {
           const isUser = msg.role === "user";
           const isThinkingOpen = Boolean(expandedThinking[msg.id]);
+          const isCorrectionOpen = correctionOpenId === msg.id;
 
           return (
             <div key={msg.id} className={`flex ${isUser ? "justify-start" : "justify-end"}`}>
@@ -225,7 +292,10 @@ export default function AssistantPage() {
                     : "bg-[#141414] border-[#2A2A2A] text-[#FFFFFF]"
                 }`}
               >
-                {/* صندوق خطوات التفكير المطوي */}
+                {msg.learnedNote && (
+                  <p className="text-[11px] font-semibold text-[#00BB7F]">{msg.learnedNote}</p>
+                )}
+
                 {!isUser && msg.thinking && msg.thinking.length > 0 && (
                   <div className="border-b border-[#2A2A2A] pb-2">
                     <button
@@ -256,7 +326,44 @@ export default function AssistantPage() {
 
                 <p className="text-[14px] leading-[1.6] whitespace-pre-line">{msg.text}</p>
 
-                {/* كارت طلب الإذن الصريح قبل أي تعديل في الحساب */}
+                {/* أزرار التعلّم النشط عند غموض الجملة */}
+                {msg.clarifyOptions && msg.clarifyOptions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {msg.clarifyOptions.map((opt) => (
+                      <button
+                        key={opt.intent}
+                        type="button"
+                        onClick={() =>
+                          handleTeachIntent(
+                            { ...msg, originalPhrase: opt.phrase },
+                            opt.intent
+                          )
+                        }
+                        className="min-h-[34px] px-3 rounded-[999px] bg-[#1D1D1D] border border-[#C4FF00]/50 hover:border-[#C4FF00] text-[12px] font-semibold text-[#C4FF00]"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* أزرار تعليم قاموس أماكن الصرف الشخصية */}
+                {msg.aliasPrompt && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {msg.aliasPrompt.categories.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => handleTeachAlias(msg, cat.id)}
+                        className="min-h-[34px] px-3 rounded-[999px] bg-[#1D1D1D] border border-[#C4FF00]/50 hover:border-[#C4FF00] text-[12px] font-semibold text-[#C4FF00]"
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* كارت طلب الإذن الصريح قبل التنفيذ */}
                 {msg.permissionAction && (
                   <Card className="bg-[#1D1D1D] border-[#C4FF00]/40 p-3 space-y-2.5">
                     <p className="text-[12px] font-bold text-[#C4FF00]">
@@ -317,6 +424,48 @@ export default function AssistantPage() {
                     <ChevronLeft className="w-4 h-4" />
                   </Link>
                 )}
+
+                {/* زر التعلّم السلبي التصحيحي ("مش ده قصدي") */}
+                {!isUser &&
+                  msg.id !== "welcome" &&
+                  msg.originalPhrase &&
+                  msg.intent &&
+                  msg.intent !== "ambiguous" &&
+                  msg.intent !== "out_of_domain" && (
+                    <div className="pt-1 border-t border-[#2A2A2A]/70 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCorrectionOpenId(isCorrectionOpen ? null : msg.id)
+                        }
+                        className="text-[11px] text-[#666666] hover:text-[#9A9A9A]"
+                      >
+                        مش ده قصدي
+                      </button>
+
+                      {isCorrectionOpen && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {(msg.candidates && msg.candidates.length > 1
+                            ? msg.candidates.filter((c) => c.intent !== msg.intent)
+                            : FALLBACK_TEACH_INTENTS.filter((c) => c.intent !== msg.intent)
+                          )
+                            .slice(0, 3)
+                            .map((opt) => (
+                              <button
+                                key={opt.intent}
+                                type="button"
+                                onClick={() =>
+                                  handleTeachIntent(msg, opt.intent, msg.intent)
+                                }
+                                className="min-h-[30px] px-2.5 rounded-[999px] bg-[#1D1D1D] border border-[#3A3A3A] hover:border-[#C4FF00] text-[11px] text-[#FFFFFF]"
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
             </div>
           );
@@ -332,7 +481,6 @@ export default function AssistantPage() {
         <div ref={bottomRef} />
       </div>
 
-      {/* شريط الأوامر السريعة + خانة الكتابة */}
       <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-[#050505] border-t border-[#2A2A2A] p-3 space-y-2 pb-[calc(12px+env(safe-area-inset-bottom))]">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           {QUICK_PROMPTS.map((q) => (
