@@ -186,7 +186,12 @@ export const profileApi = {
     return res.data;
   },
 
-  update: async (data: { name?: string; salary_amount?: number; salary_day?: number }) => {
+  update: async (data: {
+    name?: string;
+    salary_amount?: number;
+    salary_day?: number;
+    youtube_api_key?: string | null;
+  }) => {
     const res = await request("/profile", {
       method: "PUT",
       body: JSON.stringify(data),
@@ -260,6 +265,38 @@ export const goalApi = {
   },
   claimReward: async (id: number) => {
     const res = await request(`/goals/rewards/${id}/claim`, { method: "PATCH" });
+    return res;
+  },
+};
+
+// 🎬 Content Studio API (Zero-AI Research & YouTube Analytics)
+export const studioApi = {
+  research: async (data: { keyword: string; region?: string; format?: string }) => {
+    const res = await request("/studio/research", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return res.data;
+  },
+  analyzeChannel: async (channel: string) => {
+    const res = await request("/studio/channel", {
+      method: "POST",
+      body: JSON.stringify({ channel }),
+    });
+    return res.data;
+  },
+  scoreTitle: async (title: string) => {
+    const res = await request("/studio/score-title", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    });
+    return res.data;
+  },
+  convertToGoal: async (data: { title: string; format?: "shorts" | "long" }) => {
+    const res = await request("/studio/to-goal", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
     return res;
   },
 };

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\InstallmentController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\GoalController;
+use App\Http\Controllers\Api\ContentStudioController;
 
 // ===== Public Routes (بدون تسجيل دخول) =====
 Route::prefix('auth')->group(function () {
@@ -52,4 +53,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('goal-tasks/{taskId}/complete', [GoalController::class, 'completeTask']);
     Route::patch('goal-tasks/{taskId}/postpone', [GoalController::class, 'postponeTask']);
     Route::post('goal-tasks/{taskId}/split', [GoalController::class, 'splitTask']);
+
+    // Content Studio (Zero-AI Research, YouTube & Trends)
+    Route::prefix('studio')->middleware('throttle:30,1')->group(function () {
+        Route::post('research', [ContentStudioController::class, 'research']);
+        Route::post('channel', [ContentStudioController::class, 'analyzeChannel']);
+        Route::post('score-title', [ContentStudioController::class, 'scoreTitle']);
+        Route::post('to-goal', [ContentStudioController::class, 'convertToGoal']);
+    });
 });

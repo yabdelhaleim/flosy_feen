@@ -127,6 +127,16 @@ export default function NewGoalPage() {
           </div>
         </div>
 
+        {domain === "content" && (
+          <Link
+            href="/goals/studio"
+            className="block bg-[#141414] border border-[#C4FF00]/45 rounded-2xl p-3.5 text-xs font-bold text-white hover:border-[#C4FF00] transition-colors"
+          >
+            🎬 عايز أفكار جاهزة من أرقام يوتيوب والترند الأول؟{" "}
+            <span className="text-[#C4FF00] underline font-black">افتح استوديو المحتوى الذكي</span>
+          </Link>
+        )}
+
         {/* 3. محاكي "ماذا لو؟" */}
         <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4 space-y-4">
           <div className="flex items-center justify-between">

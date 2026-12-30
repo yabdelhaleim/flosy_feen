@@ -13,6 +13,8 @@ import {
   Sparkles,
   CheckCircle2,
   AlertCircle,
+  KeyRound,
+  Lock,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -22,6 +24,8 @@ export default function ProfilePage() {
   const [name, setName] = useState("");
   const [salary, setSalary] = useState("");
   const [salaryDay, setSalaryDay] = useState("25");
+  const [youtubeApiKey, setYoutubeApiKey] = useState("");
+  const [hasYoutubeKey, setHasYoutubeKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -36,6 +40,14 @@ export default function ProfilePage() {
     setName(currentUser.name || "");
     setSalary(currentUser.salary_amount ? currentUser.salary_amount.toString() : "");
     setSalaryDay(currentUser.salary_day ? currentUser.salary_day.toString() : "25");
+    setHasYoutubeKey(Boolean(currentUser.has_youtube_key));
+
+    profileApi.get().then((fresh) => {
+      if (fresh) {
+        setUser(fresh);
+        setHasYoutubeKey(Boolean(fresh.has_youtube_key));
+      }
+    }).catch(() => {});
   }, []);
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -45,16 +57,38 @@ export default function ProfilePage() {
     setErrorMsg("");
 
     try {
-      const updated = await profileApi.update({
+      const payload: any = {
         name,
         salary_amount: parseFloat(salary) || 0,
         salary_day: parseInt(salaryDay) || 25,
-      });
+      };
+      if (youtubeApiKey.trim() !== "") {
+        payload.youtube_api_key = youtubeApiKey.trim();
+      }
+      const updated = await profileApi.update(payload);
       setUser(updated);
+      setHasYoutubeKey(Boolean(updated?.has_youtube_key));
+      setYoutubeApiKey("");
       setMessage("تم تحديث بياناتك بنجاح ومزامنة الميزانية! 🎉");
       setTimeout(() => setMessage(""), 4000);
     } catch (err: any) {
       setErrorMsg(err.message || "حدث خطأ أثناء التحديث");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearYoutubeKey = async () => {
+    setSaving(true);
+    try {
+      const updated = await profileApi.update({ youtube_api_key: "" });
+      setUser(updated);
+      setHasYoutubeKey(false);
+      setYoutubeApiKey("");
+      setMessage("تم حذف مفتاح YouTube الشخصي بنجاح");
+      setTimeout(() => setMessage(""), 3500);
+    } catch (err: any) {
+      setErrorMsg(err.message || "تعذر حذف المفتاح");
     } finally {
       setSaving(false);
     }
@@ -161,6 +195,42 @@ export default function ProfilePage() {
             />
             <Calendar className="w-4 h-4 text-[#9A9A9A] absolute left-3.5 top-3.5" />
           </div>
+        </div>
+
+        {/* مفتاح YouTube API الاختياري (مشفر) */}
+        <div className="pt-2 border-t border-[#242424] space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-[#9A9A9A] flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-[#C4FF00]" />
+              <span>مفتاح YouTube API الشخصي (اختياري)</span>
+            </label>
+            {hasYoutubeKey && (
+              <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2 py-0.5 rounded-full flex items-center gap-1">
+                <Lock className="w-2.5 h-2.5" /> مفعل ومشفر
+              </span>
+            )}
+          </div>
+          <input
+            type="password"
+            value={youtubeApiKey}
+            onChange={(e) => setYoutubeApiKey(e.target.value)}
+            placeholder={
+              hasYoutubeKey
+                ? "مفتاحك محفوظ ومشفر — اكتب مفتاح جديد لاستبداله"
+                : "اختياري: AIza... (يشتغل بدونه عبر المصادر المجانية)"
+            }
+            className="clean-input w-full px-4 py-2.5 text-xs font-bold text-white"
+            dir="ltr"
+          />
+          {hasYoutubeKey && (
+            <button
+              type="button"
+              onClick={handleClearYoutubeKey}
+              className="text-[11px] font-bold text-rose-400 hover:underline"
+            >
+              إزالة المفتاح الشخصي
+            </button>
+          )}
         </div>
 
         <button type="submit" disabled={saving} className="btn-primary-orange w-full py-3.5 text-sm">

@@ -14,9 +14,10 @@ class UpdateProfileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'          => 'sometimes|string|max:100',
-            'salary_amount' => 'nullable|numeric|min:0',
-            'salary_day'    => 'nullable|integer|between:1,31',
+            'name'            => 'sometimes|string|max:100',
+            'salary_amount'   => 'nullable|numeric|min:0',
+            'salary_day'      => 'nullable|integer|between:1,31',
+            'youtube_api_key' => 'sometimes|nullable|string|max:255',
         ];
     }
 

@@ -20,6 +20,7 @@ import {
   Trophy,
   Target,
   Sparkles,
+  Clapperboard,
 } from "lucide-react";
 
 export default function GoalsDashboardPage() {
@@ -196,6 +197,27 @@ export default function GoalsDashboardPage() {
           <span className="text-[10px] font-bold text-[#9A9A9A]">أهداف نشطة</span>
         </div>
       </div>
+
+      {/* كارت أداة صناعة المحتوى الذكية (YouTube & Trends بدون AI) */}
+      <Link
+        href="/goals/studio"
+        className="block bg-[#141414] border border-[#C4FF00]/40 hover:border-[#C4FF00] rounded-2xl p-3.5 transition-all"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
+              <Clapperboard className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <div>
+              <h3 className="text-xs font-black text-white">استوديو المحتوى الذكي 🎬</h3>
+              <p className="text-[11px] text-[#9A9A9A] mt-0.5">
+                ابحث في ترندات يوتيوب واسحب أرقام القنوات وولّد أفكار بدون AI
+              </p>
+            </div>
+          </div>
+          <ChevronLeft className="w-4 h-4 text-[#C4FF00] shrink-0" />
+        </div>
+      </Link>
 
       {/* 3. التبويبات الثلاث المنظمة (عشان المستخدم ميتوهش!) */}
       <div className="grid grid-cols-3 gap-2 bg-[#141414] p-1.5 rounded-2xl border border-[#2A2A2A]">

@@ -19,12 +19,18 @@ class User extends Authenticatable
         'avatar',
         'salary_amount',
         'salary_day',
+        'youtube_api_key',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
         'google_id',
+        'youtube_api_key',
+    ];
+
+    protected $appends = [
+        'has_youtube_key',
     ];
 
     protected $casts = [
@@ -32,7 +38,13 @@ class User extends Authenticatable
         'salary_amount'     => 'decimal:2',
         'salary_day'        => 'integer',
         'password'          => 'hashed',
+        'youtube_api_key'   => 'encrypted',
     ];
+
+    public function getHasYoutubeKeyAttribute(): bool
+    {
+        return !empty($this->attributes['youtube_api_key']);
+    }
 
     public function expenses()
     {
