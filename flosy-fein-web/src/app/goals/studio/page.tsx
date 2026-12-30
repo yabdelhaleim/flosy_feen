@@ -263,7 +263,7 @@ export default function SmartToolsHubPage() {
 
             <button type="submit" disabled={loadingResearch} className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
               <Sparkles className="w-4 h-4" />
-              <span>{loadingResearch ? "جاري البحث والتحليل..." : "ولّد أفكار من الترند بدون AI ⚡"}</span>
+              <span>{loadingResearch ? "جاري البحث والتحليل..." : "ولّد أفكار من الترند ⚡"}</span>
             </button>
           </form>
 
@@ -472,7 +472,7 @@ export default function SmartToolsHubPage() {
             />
             <button type="submit" disabled={summarizing} className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
               <BookOpen className="w-4 h-4" />
-              <span>{summarizing ? "جاري التلخيص..." : "لخّص الدرس الآن بدون AI 📚"}</span>
+              <span>{summarizing ? "جاري التلخيص..." : "لخّص الدرس الآن 📚"}</span>
             </button>
           </form>
 

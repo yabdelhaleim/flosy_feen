@@ -15,7 +15,13 @@ const NAV_ITEMS = [
 export default function BottomNav() {
   const pathname = usePathname();
 
-  if (pathname?.startsWith("/auth") || pathname?.startsWith("/design")) return null;
+  if (
+    pathname?.startsWith("/auth") ||
+    pathname?.startsWith("/design") ||
+    pathname?.startsWith("/assistant")
+  ) {
+    return null;
+  }
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 bg-[#050505] border-t border-[#2A2A2A] pb-[env(safe-area-inset-bottom)]">

@@ -307,7 +307,14 @@ export default function PlanPage() {
 
   return (
     <div className="min-h-screen bg-[#050505] text-[#FFFFFF] pb-24">
-      <AppBar title="خطتي" />
+      <AppBar
+        title="خطتي"
+        action={
+          <Link href="/assistant" className="min-h-[44px] flex items-center text-[13px] font-semibold text-[#C4FF00]">
+            اسأل المساعد
+          </Link>
+        }
+      />
 
       <Toast message={toast} />
 
@@ -333,13 +340,18 @@ export default function PlanPage() {
 
             {tab === "plan" ? (
               !activeGoal ? (
-                <EmptyState
-                  icon={<Target className="w-8 h-8 stroke-[1.75]" />}
-                  title="لسه مختارتش هدف"
-                  description="اختار هدف واحد ونقسمهولك خطوات يومية واضحة"
-                  actionLabel="اختار من 6 مجالات"
-                  onAction={handleOpenWizard}
-                />
+                <div className="space-y-2.5">
+                  <EmptyState
+                    icon={<Target className="w-8 h-8 stroke-[1.75]" />}
+                    title="لسه مختارتش هدف"
+                    description="اختار هدف واحد ونقسمهولك خطوات يومية واضحة"
+                    actionLabel="اختار من 6 مجالات"
+                    onAction={handleOpenWizard}
+                  />
+                  <SecondaryButton onClick={() => router.push("/assistant")}>
+                    أو اعملي خطتي بالكلام مع المساعد
+                  </SecondaryButton>
+                </div>
               ) : (
                 <div className="space-y-3">
                   {/* 3. بطاقة الهدف */}

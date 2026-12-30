@@ -389,3 +389,21 @@ export const copilotApi = {
     return res;
   },
 };
+
+// 💬 Smart Personal Assistant API
+export const assistantApi = {
+  chat: async (message: string, context?: Record<string, any>) => {
+    const res = await request("/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({ message, context: context || {} }),
+    });
+    return res.data;
+  },
+  execute: async (type: string, payload: Record<string, any>) => {
+    const res = await request("/assistant/execute", {
+      method: "POST",
+      body: JSON.stringify({ type, payload }),
+    });
+    return res;
+  },
+};

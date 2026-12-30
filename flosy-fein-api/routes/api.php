@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\SummaryController;
 use App\Http\Controllers\Api\GoalController;
 use App\Http\Controllers\Api\ContentStudioController;
 use App\Http\Controllers\Api\GrowthCopilotController;
+use App\Http\Controllers\Api\AssistantController;
 
 // ===== Public Routes (بدون تسجيل دخول) =====
 Route::prefix('auth')->group(function () {
@@ -77,5 +78,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/{id}', [GrowthCopilotController::class, 'destroy'])->whereNumber('id');
         Route::post('/study/summarize', [GrowthCopilotController::class, 'summarizeStudyVideo']);
         Route::post('/study/spaced-repetition', [GrowthCopilotController::class, 'scheduleSpacedRepetition']);
+    });
+
+    // Smart Personal Assistant (Account-Aware + Conversational Plan Builder)
+    Route::prefix('assistant')->middleware('throttle:40,1')->group(function () {
+        Route::post('/chat', [AssistantController::class, 'chat']);
+        Route::post('/execute', [AssistantController::class, 'execute']);
     });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getUser, summaryApi } from "@/lib/api";
 import { formatMoney } from "@/lib/formatters";
@@ -279,6 +280,17 @@ export default function TodayPage() {
                 </button>
               </Card>
             )}
+
+            {/* مدخل المساعد الشخصي */}
+            <Link href="/assistant" className="block">
+              <Card className="flex items-center justify-between gap-3 hover:border-[#C4FF00]">
+                <div>
+                  <p className="text-[14px] font-bold text-[#FFFFFF]">اسأل المساعد الشخصي</p>
+                  <p className="text-[12px] text-[#9A9A9A]">عليا كام النهاردة؟ أو اعملي خطة بالكلام</p>
+                </div>
+                <span className="text-[12px] font-bold text-[#C4FF00] shrink-0">افتح</span>
+              </Card>
+            </Link>
           </>
         )}
       </div>
