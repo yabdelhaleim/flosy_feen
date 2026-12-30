@@ -33,8 +33,8 @@ export function SalarySheet({
     e.preventDefault();
     const sNum = Number(salary);
     const dNum = parseInt(day, 10);
-    if (!salary || Number.isNaN(sNum) || sNum <= 0 || sNum > 99999999.99) {
-      setError("اكتب قيمة مرتب صحيحة من 1 إلى 99,999,999.99");
+    if (!salary || Number.isNaN(sNum) || sNum <= 0 || sNum > 999999999.99) {
+      setError("اكتب قيمة مرتب صحيحة من 1 إلى 999,999,999.99");
       return;
     }
     if (Number.isNaN(dNum) || dNum < 1 || dNum > 31) {
@@ -64,9 +64,13 @@ export function SalarySheet({
             value={salary}
             onChange={(e) => {
               const v = e.target.value;
-              if (v === "" || /^\d{0,8}(\.\d{0,2})?$/.test(v)) {
+              if (v === "" || /^\d*(\.\d{0,2})?$/.test(v)) {
                 setSalary(v);
-                setError("");
+                if (Number(v) > 999999999.99) {
+                  setError("الحد الأقصى للمرتب 999,999,999.99 ج.م");
+                } else {
+                  setError("");
+                }
               }
             }}
             placeholder="15000"

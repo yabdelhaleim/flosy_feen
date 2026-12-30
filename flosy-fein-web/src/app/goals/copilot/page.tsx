@@ -195,9 +195,6 @@ export default function GrowthCopilotPage() {
       {/* الهيدر */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-[10px] font-bold tracking-[0.22em] text-[#C4FF00] uppercase">
-            VANTA GROWTH CO-PILOT
-          </p>
           <h1 className="text-2xl font-black mt-0.5">مدير النمو الذكي 🤖</h1>
         </div>
 
@@ -664,7 +661,7 @@ export default function GrowthCopilotPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Wallet className="w-4 h-4 text-[#C4FF00]" />
-                      <h3 className="text-xs font-black text-white">حاسبة تكلفة النمو (Budget Sync)</h3>
+                      <h3 className="text-xs font-black text-white">حاسبة تكلفة النمو</h3>
                     </div>
                     <span className="text-xs font-black text-[#C4FF00] font-display">
                       {detail.insights.budget_sync.total_expenses} ج.م

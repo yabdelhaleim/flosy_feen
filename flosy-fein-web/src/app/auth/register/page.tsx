@@ -61,8 +61,8 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <p className="text-[10px] font-bold tracking-[0.25em] text-[#C4FF00] uppercase">
-              VANTA · START YOUR JOURNEY
+            <p className="text-[11px] font-bold text-[#C4FF00]">
+              ابدأ رحلتك الآن
             </p>
             <h1 className="text-2xl font-black tracking-tight text-white mt-1">
               حساب جديد، <span className="text-[#C4FF00]">انطلاقة جديدة.</span>

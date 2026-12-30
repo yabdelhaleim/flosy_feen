@@ -9,6 +9,7 @@ import {
   AppBar,
   Card,
   Chip,
+  DateInput,
   DateText,
   EmptyState,
   ErrorState,
@@ -150,8 +151,8 @@ function MoneyContent() {
       setInstError("اكتب اسم القسط");
       return;
     }
-    if (!instAmount || Number.isNaN(num) || num < 0.01 || num > 99999999.99) {
-      setInstError("المبلغ لازم يكون من 0.01 إلى 99,999,999.99");
+    if (!instAmount || Number.isNaN(num) || num < 0.01 || num > 999999999.99) {
+      setInstError("المبلغ لازم يكون من 0.01 إلى 999,999,999.99");
       return;
     }
     if (!instStartDate || instStartDate < toLocalDateString()) {
@@ -476,18 +477,25 @@ function MoneyContent() {
                                 <DateText date={p.due_date} mode="relative" />
                               </div>
 
-                              {p.status === "paid" ? (
-                                <StatusBadge status="paid" />
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleMarkPaid(inst.id, p.id)}
-                                  className="min-h-[36px] px-3 rounded-[8px] bg-[#C4FF00] text-[#050505] text-[12px] font-bold flex items-center gap-1"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>تم الدفع</span>
-                                </button>
-                              )}
+                              <div className="flex items-center gap-2">
+                                {p.status === "paid" ? (
+                                  <StatusBadge status="paid" label="✓ مدفوع" />
+                                ) : (
+                                  <>
+                                    <StatusBadge
+                                      status={p.status === "overdue" ? "overdue" : "upcoming"}
+                                      label={p.status === "overdue" ? "متأخر" : "متبقي"}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkPaid(inst.id, p.id)}
+                                      className="min-h-[36px] px-3 rounded-[8px] border border-[#C4FF00] text-[#C4FF00] text-[12px] font-bold"
+                                    >
+                                      سجّل الدفع
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -622,9 +630,13 @@ function MoneyContent() {
               value={instAmount}
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === "" || /^\d{0,8}(\.\d{0,2})?$/.test(v)) {
+                if (v === "" || /^\d*(\.\d{0,2})?$/.test(v)) {
                   setInstAmount(v);
-                  setInstError("");
+                  if (Number(v) > 999999999.99) {
+                    setInstError("الحد الأقصى لقيمة القسط 999,999,999.99 ج.م");
+                  } else {
+                    setInstError("");
+                  }
                 }
               }}
               placeholder="0.00"
@@ -656,12 +668,11 @@ function MoneyContent() {
           )}
 
           <FormField label="تاريخ أول استحقاق">
-            <input
-              type="date"
+            <DateInput
               min={toLocalDateString()}
               value={instStartDate}
-              onChange={(e) => setInstStartDate(e.target.value)}
-              className="w-full h-[48px] px-3 bg-transparent text-[14px] text-[#FFFFFF] outline-none"
+              onChange={setInstStartDate}
+              ariaLabel="تاريخ أول استحقاق"
             />
           </FormField>
 

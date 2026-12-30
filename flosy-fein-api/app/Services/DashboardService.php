@@ -193,6 +193,12 @@ class DashboardService
             ->latest()
             ->first();
 
+        if ($activeGoal) {
+            $activeGoal->completion_percentage = $activeGoal->tasks_count > 0
+                ? (int) round(($activeGoal->completed_tasks_count / $activeGoal->tasks_count) * 100)
+                : 0;
+        }
+
         $goalReserve = 0.0;
         if ($activeGoal && $activeGoal->target_amount > 0) {
             $remainingGoalAmt = max(0, (float) $activeGoal->target_amount - (float) $activeGoal->saved_amount);

@@ -27,7 +27,13 @@ class GoalController extends Controller
                 'tasks as completed_tasks_count' => fn ($q) => $q->where('status', 'completed'),
             ])
             ->orderBy('created_at', 'desc')
-            ->get();
+            ->get()
+            ->map(function ($g) {
+                $g->completion_percentage = $g->tasks_count > 0
+                    ? (int) round(($g->completed_tasks_count / $g->tasks_count) * 100)
+                    : 0;
+                return $g;
+            });
 
         $todayTasks = GoalTask::where('user_id', $userId)
             ->where('scheduled_date', '<=', Carbon::today()->toDateString())
@@ -80,10 +86,18 @@ class GoalController extends Controller
             return $goal;
         });
 
+        $goal->load('tasks')->loadCount([
+            'tasks',
+            'tasks as completed_tasks_count' => fn ($q) => $q->where('status', 'completed'),
+        ]);
+        $goal->completion_percentage = $goal->tasks_count > 0
+            ? (int) round(($goal->completed_tasks_count / $goal->tasks_count) * 100)
+            : 0;
+
         return response()->json([
             'status' => 'success',
             'message' => 'تم إنشاء الهدف وتقسيمه بالهندسة العكسية بنجاح 🎯',
-            'data' => $goal->load('tasks'),
+            'data' => $goal,
         ], 201);
     }
 
@@ -92,7 +106,15 @@ class GoalController extends Controller
         $user = $request->user();
         $goal = Goal::where('user_id', $user->id)
             ->with('tasks')
+            ->withCount([
+                'tasks',
+                'tasks as completed_tasks_count' => fn ($q) => $q->where('status', 'completed'),
+            ])
             ->findOrFail($id);
+
+        $goal->completion_percentage = $goal->tasks_count > 0
+            ? (int) round(($goal->completed_tasks_count / $goal->tasks_count) * 100)
+            : 0;
 
         return response()->json([
             'status' => 'success',

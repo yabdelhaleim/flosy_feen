@@ -36,8 +36,8 @@ export default function AppLogo({
             <span className="text-[#C4FF00]">V</span>ANTA
           </span>
           {size !== "sm" && (
-            <span className="text-[9px] font-bold tracking-[0.22em] text-[#9A9A9A] uppercase mt-1">
-              BETTER THAN YESTERDAY
+            <span className="text-[10px] font-bold text-[#9A9A9A] mt-1">
+              أفضل من الأمس
             </span>
           )}
         </div>

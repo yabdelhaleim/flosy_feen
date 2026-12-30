@@ -50,8 +50,8 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <p className="text-[10px] font-bold tracking-[0.25em] text-[#C4FF00] uppercase">
-              VANTA · BETTER THAN YESTERDAY
+            <p className="text-[11px] font-bold text-[#C4FF00]">
+              أفضل من الأمس
             </p>
             <h1 className="text-3xl font-black tracking-tight text-white mt-1">
               تحكم في <span className="text-[#C4FF00]">فلوسك وأهدافك.</span>

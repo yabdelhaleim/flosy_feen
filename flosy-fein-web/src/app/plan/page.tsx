@@ -141,7 +141,7 @@ export default function PlanPage() {
     setWizSaving(true);
     setWizError("");
     try {
-      await goalApi.create({
+      const createdGoal = await goalApi.create({
         title: wizTitle.trim(),
         domain: wizDomain,
         total_hours: wizTotalHours,
@@ -150,6 +150,28 @@ export default function PlanPage() {
         deadline: previewDeadlineStr,
         target_amount: wizTargetAmount ? Number(wizTargetAmount) : null,
       });
+
+      // تحديث الحالة فوراً من رد السيرفر بدون انتظار ريلود
+      if (createdGoal) {
+        setActiveGoalDetail(createdGoal);
+        setGoalsData((prev: any) => ({
+          ...(prev || {}),
+          goals: [createdGoal, ...((prev?.goals || []).filter((g: any) => g.id !== createdGoal.id))],
+        }));
+        const todayStr = toLocalDateString();
+        const createdTodayTasks = (createdGoal.tasks || []).filter(
+          (t: any) => t.scheduled_date <= todayStr && t.status !== "completed"
+        );
+        setSummary((prev: any) => ({
+          ...(prev || {}),
+          active_goal: createdGoal,
+          today_tasks: {
+            completed: 0,
+            total: createdTodayTasks.length,
+            items: createdTodayTasks.slice(0, 5),
+          },
+        }));
+      }
 
       const meta = getDomainMeta(wizDomain);
       if (meta.supportsCopilot && wizEnableCopilot) {
@@ -224,13 +246,13 @@ export default function PlanPage() {
   const activeGoal = activeGoalDetail || allGoals.find((g: any) => g.status === "active") || allGoals[0];
   const archivedGoals = allGoals.filter((g: any) => activeGoal && g.id !== activeGoal.id);
 
-  // حساب الوتيرة الحقيقية
+  // حساب الوتيرة والأرقام الموحدة مباشرة من السيرفر (مصدر واحد للحقيقة)
   const tasks = activeGoalDetail?.tasks || [];
   const completedTasks = tasks.filter((t: any) => t.status === "completed");
   const remainingTasks = tasks.filter((t: any) => t.status !== "completed");
-  const doneCount = completedTasks.length;
-  const totalCount = tasks.length || activeGoal?.tasks_count || 0;
-  const goalPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+  const doneCount = Number(activeGoal?.completed_tasks_count ?? completedTasks.length ?? 0);
+  const totalCount = Number(activeGoal?.tasks_count ?? tasks.length ?? 0);
+  const goalPct = Number(activeGoal?.completion_percentage ?? 0);
 
   const avgDoneMins =
     completedTasks.length > 0
@@ -424,8 +446,23 @@ export default function PlanPage() {
                 </div>
               )
             ) : (
-              /* تبويب التقدّم: المكافآت + مدير النمو والأدوات */
+              /* تبويب التقدّم: نفس أرقام الهدف الموحدة + المكافآت + الأدوات */
               <div className="space-y-3">
+                {activeGoal && (
+                  <Card className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-[15px] font-bold text-[#FFFFFF]">{activeGoal.title}</h2>
+                      <span className="text-[11px] font-semibold text-[#9A9A9A] shrink-0">
+                        {getDomainMeta(activeGoal.domain).label}
+                      </span>
+                    </div>
+                    <ProgressBar percent={goalPct} />
+                    <p className="text-[11px] font-semibold text-[#9A9A9A] font-display tabular-nums">
+                      <bdi>{doneCount}</bdi> من <bdi>{totalCount}</bdi> مهمة · <bdi>{goalPct}%</bdi>
+                    </p>
+                  </Card>
+                )}
+
                 {/* نقاطي والمكافآت */}
                 <Card className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -526,15 +563,15 @@ export default function PlanPage() {
                     )}
                   </div>
 
-                  {copilotDetail?.campaign ? (
-                    <div className="space-y-2">
+                  {copilotDetail?.campaign && activeGoal ? (
+                    <div className="space-y-1.5">
                       <p className="text-[13px] font-semibold text-[#FFFFFF]">
-                        {copilotDetail.campaign.title} ·{" "}
-                        <span className="text-[#C4FF00]">{copilotDetail.pace?.progress_pct ?? 0}%</span>
+                        {activeGoal.title} ·{" "}
+                        <span className="text-[#C4FF00] font-display tabular-nums">{goalPct}%</span>
                       </p>
-                      {copilotDetail.coach?.headline && (
-                        <p className="text-[12px] text-[#9A9A9A]">{copilotDetail.coach.headline}</p>
-                      )}
+                      <p className="text-[12px] text-[#9A9A9A] font-display tabular-nums">
+                        أنجزت <bdi>{doneCount}</bdi> من <bdi>{totalCount}</bdi> مهمة في الخطة
+                      </p>
                     </div>
                   ) : (
                     <p className="text-[13px] text-[#9A9A9A]">

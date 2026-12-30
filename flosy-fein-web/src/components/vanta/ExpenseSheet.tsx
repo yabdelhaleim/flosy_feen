@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { expenseApi } from "@/lib/api";
 import { toLocalDateString } from "@/lib/vanta";
-import { FormField, PrimaryButton, SegmentedControl, Sheet } from "@/components/ui";
+import { DateInput, FormField, PrimaryButton, SegmentedControl, Sheet } from "@/components/ui";
 import { Mic, MicOff } from "lucide-react";
 
 export const EXPENSE_CATEGORIES = [
@@ -58,19 +58,19 @@ export function ExpenseSheet({
   }, [open, initialExpense]);
 
   const handleAmountChange = (val: string) => {
-    // السماح بالأرقام ونقطة عشرية واحدة وخانتين عشريتين فقط ومنع أي قيمة فوق 99,999,999.99
     if (val === "") {
       setAmount("");
+      setErrors((prev) => ({ ...prev, amount: undefined }));
       return;
     }
-    if (!/^\d{0,8}(\.\d{0,2})?$/.test(val)) return;
-    const num = Number(val);
-    if (num > 99999999.99) {
-      setErrors((prev) => ({ ...prev, amount: "الحد الأقصى للمبلغ 99,999,999.99 ج.م" }));
-      return;
-    }
-    setErrors((prev) => ({ ...prev, amount: undefined }));
+    if (!/^\d*(\.\d{0,2})?$/.test(val)) return;
     setAmount(val);
+    const num = Number(val);
+    if (num > 999999999.99) {
+      setErrors((prev) => ({ ...prev, amount: "الحد الأقصى للمبلغ 999,999,999.99 ج.م" }));
+    } else {
+      setErrors((prev) => ({ ...prev, amount: undefined }));
+    }
   };
 
   const parseSpeech = (rawText: string) => {
@@ -79,7 +79,7 @@ export function ExpenseSheet({
       .toLowerCase();
 
     const matchNum = normalized.match(/\d+(\.\d{1,2})?/);
-    if (matchNum && Number(matchNum[0]) <= 99999999.99) {
+    if (matchNum && Number(matchNum[0]) <= 999999999.99) {
       setAmount(matchNum[0]);
     }
     if (/(اكل|أكل|مطعم|كافيه|قهوة|فطار|غدا|عشا)/.test(normalized)) setCategory("food");
@@ -124,8 +124,8 @@ export function ExpenseSheet({
 
     if (!amount || Number.isNaN(num) || num < 0.01) {
       nextErrors.amount = "اكتب مبلغ أكبر من صفر";
-    } else if (num > 99999999.99) {
-      nextErrors.amount = "الحد الأقصى للمبلغ 99,999,999.99 ج.م";
+    } else if (num > 999999999.99) {
+      nextErrors.amount = "الحد الأقصى للمبلغ 999,999,999.99 ج.م";
     }
     if (!title.trim()) {
       nextErrors.title = "اكتب اسم المصروف";
@@ -240,12 +240,7 @@ export function ExpenseSheet({
           </FormField>
 
           <FormField label="التاريخ" error={errors.date}>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full h-[48px] px-3 bg-transparent text-[14px] text-[#FFFFFF] outline-none"
-            />
+            <DateInput value={date} onChange={setDate} ariaLabel="تاريخ المصروف" />
           </FormField>
 
           <PrimaryButton type="submit" loading={saving}>

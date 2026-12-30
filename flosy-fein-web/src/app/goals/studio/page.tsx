@@ -169,18 +169,15 @@ export default function SmartToolsHubPage() {
       {/* الهيدر */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-[10px] font-bold tracking-[0.22em] text-[#C4FF00] uppercase">
-            VANTA SMART TOOLS
-          </p>
           <h1 className="text-2xl font-black mt-0.5">أدوات التخصص الذكية 🛠️</h1>
         </div>
 
         <Link
-          href="/profile"
+          href="/account"
           className="px-3 py-2 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-[10px] font-bold text-[#C4FF00] flex items-center gap-1 hover:border-[#C4FF00]"
         >
           <KeyRound className="w-3.5 h-3.5" />
-          <span>API Key</span>
+          <span>مفتاح API</span>
         </Link>
       </div>
 
@@ -250,16 +247,16 @@ export default function SmartToolsHubPage() {
 
             <div className="grid grid-cols-2 gap-2">
               <select value={region} onChange={(e) => setRegion(e.target.value)} className="clean-input px-3 py-2.5 text-xs font-bold">
-                <option value="EG">🇪🇬 مصر (EG)</option>
-                <option value="SA">🇸🇦 السعودية (SA)</option>
-                <option value="AE">🇦🇪 الإمارات (AE)</option>
-                <option value="US">🇺🇸 أمريكا (US)</option>
+                <option value="EG">🇪🇬 مصر</option>
+                <option value="SA">🇸🇦 السعودية</option>
+                <option value="AE">🇦🇪 الإمارات</option>
+                <option value="US">🇺🇸 أمريكا</option>
                 <option value="GLOBAL">🌍 عالمي</option>
               </select>
 
               <select value={format} onChange={(e) => setFormat(e.target.value)} className="clean-input px-3 py-2.5 text-xs font-bold">
                 <option value="all">كل الصيغ</option>
-                <option value="shorts">Shorts / Reels</option>
+                <option value="shorts">شورتس / ريلز</option>
                 <option value="long">فيديو طويل</option>
               </select>
             </div>

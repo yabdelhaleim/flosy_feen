@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { AlertCircle, Inbox, X } from "lucide-react";
+import React, { useRef } from "react";
+import { AlertCircle, Calendar, Inbox, X } from "lucide-react";
 import { formatDateArabic, formatMoney, formatRelativeDays, formatWeekdayDate } from "@/lib/formatters";
 
 // 1. AppBar
@@ -434,6 +434,67 @@ export function Toast({ message }: { message: string }) {
   return (
     <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[90%] bg-[#1D1D1D] border border-[#C4FF00] text-[#FFFFFF] px-4 py-2 rounded-[999px] text-[12px] font-semibold whitespace-nowrap">
       {message}
+    </div>
+  );
+}
+
+// 18. DateInput (يعرض دائماً يوم/شهر/سنة DD/MM/YYYY بغض النظر عن لغة المتصفح)
+export function DateInput({
+  value,
+  onChange,
+  min,
+  ariaLabel = "اختر التاريخ",
+}: {
+  value: string;
+  onChange: (isoDate: string) => void;
+  min?: string;
+  ariaLabel?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const formatDMY = (iso: string) => {
+    const parts = iso.split("-");
+    if (parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  };
+
+  const openPicker = () => {
+    const el = inputRef.current as any;
+    if (!el) return;
+    if (typeof el.showPicker === "function") {
+      try {
+        el.showPicker();
+        return;
+      } catch {
+        // fallback to focus/click
+      }
+    }
+    el.focus();
+    el.click();
+  };
+
+  return (
+    <div className="relative w-full h-[48px] flex items-center justify-between px-3">
+      <button
+        type="button"
+        onClick={openPicker}
+        aria-label={ariaLabel}
+        className="w-full h-full flex items-center justify-between text-[14px] font-semibold text-[#FFFFFF]"
+      >
+        <bdi className="font-display tabular-nums" dir="ltr">
+          {formatDMY(value)}
+        </bdi>
+        <Calendar className="w-4 h-4 text-[#9A9A9A] shrink-0" />
+      </button>
+      <input
+        ref={inputRef}
+        type="date"
+        min={min}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="sr-only"
+        tabIndex={-1}
+      />
     </div>
   );
 }
