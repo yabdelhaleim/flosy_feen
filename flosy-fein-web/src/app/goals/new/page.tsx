@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { goalApi, getUser } from "@/lib/api";
-import { ArrowRight, Sparkles, Sliders, Wallet } from "lucide-react";
+import { goalApi, copilotApi, getUser } from "@/lib/api";
+import { ArrowRight, Sparkles, Sliders, Wallet, Bot } from "lucide-react";
 
 const PLAYBOOKS = [
   { id: "coding", name: "برمجة وتطوير", icon: "💻" },
@@ -22,8 +22,30 @@ export default function NewGoalPage() {
   const [totalHours, setTotalHours] = useState(20);
   const [dailyMinutes, setDailyMinutes] = useState(45);
   const [targetAmount, setTargetAmount] = useState("");
+  const [enableCopilot, setEnableCopilot] = useState(true);
+  const [sourceIdentifier, setSourceIdentifier] = useState("");
+  const [targetGain, setTargetGain] = useState("1000");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const copilotDomains = ["content", "coding", "business", "study", "finance"];
+  const supportsCopilot = copilotDomains.includes(domain);
+
+  const objectiveForDomain = (d: string) => {
+    if (d === "content") return "subscribers";
+    if (d === "coding") return "commits";
+    if (d === "business") return "revenue";
+    if (d === "study") return "lessons";
+    return "savings";
+  };
+
+  const sourceHintForDomain = (d: string) => {
+    if (d === "content") return "@handle أو رابط قناة اليوتيوب";
+    if (d === "coding") return "اسم المستخدم على GitHub";
+    if (d === "business") return "اسم المشروع أو المتجر";
+    if (d === "study") return "اسم الكورس أو المادة";
+    return "اسم خطة الادخار";
+  };
 
   useEffect(() => {
     if (!getUser()) router.push("/auth/login");
@@ -53,6 +75,22 @@ export default function NewGoalPage() {
         deadline: deadlineStr,
         target_amount: targetAmount ? parseFloat(targetAmount) : null,
       });
+
+      if (supportsCopilot && enableCopilot) {
+        try {
+          await copilotApi.createCampaign({
+            title: title.trim(),
+            domain,
+            objective: objectiveForDomain(domain),
+            source_identifier: sourceIdentifier.trim() || undefined,
+            target_gain: Math.max(1, parseInt(targetGain, 10) || 100),
+            duration_days: daysNeeded,
+          });
+        } catch {
+          // الهدف اتعمل بنجاح؛ لو مدير النمو احتاج بيانات إضافية يقدر يكملها من التبويب الثاني
+        }
+      }
+
       router.push("/goals");
     } catch (err: any) {
       setError(err?.message || "حدث خطأ أثناء إنشاء الهدف");
@@ -190,7 +228,53 @@ export default function NewGoalPage() {
           </div>
         </div>
 
-        {/* 4. ربط مالي اختياري */}
+        {/* 4. تفعيل مدير النمو مع الهدف تلقائياً */}
+        {supportsCopilot && (
+          <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Bot className="w-4 h-4 text-[#C4FF00]" />
+                <div>
+                  <span className="text-xs font-black text-white block">ربط بمدير النمو الذكي</span>
+                  <span className="text-[10px] text-[#888888]">يتابع أرقامك ويقترح عليك خطوات تلقائياً</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnableCopilot(!enableCopilot)}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all ${
+                  enableCopilot
+                    ? "bg-[#C4FF00] text-[#050505]"
+                    : "bg-[#1D1D1D] text-[#888888] border border-[#2A2A2A]"
+                }`}
+              >
+                {enableCopilot ? "مفعّل ✓" : "تفعيل"}
+              </button>
+            </div>
+
+            {enableCopilot && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <input
+                  type="text"
+                  value={sourceIdentifier}
+                  onChange={(e) => setSourceIdentifier(e.target.value)}
+                  placeholder={sourceHintForDomain(domain)}
+                  className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={targetGain}
+                  onChange={(e) => setTargetGain(e.target.value)}
+                  placeholder="الزيادة المستهدفة (مثال: 1000)"
+                  className="w-full bg-[#050505] border border-[#2A2A2A] focus:border-[#C4FF00] rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 5. ربط مالي اختياري */}
         <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <Wallet className="w-4 h-4 text-[#C4FF00]" />

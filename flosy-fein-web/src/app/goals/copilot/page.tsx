@@ -641,6 +641,53 @@ export default function GrowthCopilotPage() {
                   <p className="text-xs text-[#9A9A9A] leading-relaxed">{detail.insights.budget_sync.note}</p>
                 </div>
               )}
+
+              {/* 7. أدوات مجالك المباشرة (تسليم ذكي حسب المجال) */}
+              {detail.campaign?.domain === "content" && (
+                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
+                  <p className="text-xs font-black text-white">🎬 أدوات صانع المحتوى المرتبطة بالخطة</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Link
+                      href="/goals/studio?tab=research&domain=content"
+                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
+                    >
+                      أفكار الترند ⚡
+                    </Link>
+                    <Link
+                      href="/goals/studio?tab=channel&domain=content"
+                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
+                    >
+                      فحص قناة 📊
+                    </Link>
+                    <Link
+                      href="/goals/studio?tab=scorer&domain=content"
+                      className="py-2.5 px-2 rounded-xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-[#C4FF00]"
+                    >
+                      مقياس CTR 🎯
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {detail.campaign?.domain === "study" && (
+                <Link
+                  href="/goals/studio?tab=study&domain=study"
+                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-4 text-center space-y-1 transition-colors"
+                >
+                  <p className="text-xs font-black text-[#C4FF00]">📚 افتح ملخص فيديوهات المذاكرة + جدول المراجعة (3/7/21)</p>
+                  <p className="text-[11px] text-[#9A9A9A]">لخّص أي محاضرة وحوّلها لمهام مراجعة تلقائية</p>
+                </Link>
+              )}
+
+              {(detail.campaign?.domain === "business" || detail.campaign?.domain === "finance") && (
+                <Link
+                  href="/expenses"
+                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-4 text-center space-y-1 transition-colors"
+                >
+                  <p className="text-xs font-black text-[#C4FF00]">💰 إدارة مصاريف وميزانية الحملة</p>
+                  <p className="text-[11px] text-[#9A9A9A]">أي مصروف تسجله في فترة الحملة بيتحسب هنا أوتوماتيك</p>
+                </Link>
+              )}
             </div>
           )}
         </div>

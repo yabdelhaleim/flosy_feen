@@ -36,6 +36,7 @@ export default function DashboardPage() {
   const [newSalary, setNewSalary] = useState("");
   const [newSalaryDay, setNewSalaryDay] = useState("25");
   const [updatingSalary, setUpdatingSalary] = useState(false);
+  const [completingHomeTask, setCompletingHomeTask] = useState(false);
 
   const requestBrowserNotifications = async () => {
     if (!("Notification" in window)) {
@@ -123,6 +124,18 @@ export default function DashboardPage() {
     );
   }
 
+  const handleCompleteTodayTask = async (taskId: number) => {
+    setCompletingHomeTask(true);
+    try {
+      await goalApi.completeTask(taskId);
+      await loadData();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setCompletingHomeTask(false);
+    }
+  };
+
   let currentRemaining = summary?.remaining?.both ?? 0;
   let remainingLabel = "بعد خصم المصروفات والأقساط";
 
@@ -136,7 +149,10 @@ export default function DashboardPage() {
 
   const comparisonPercent = summary?.expenses?.comparison_percentage ?? 12;
   const upcomingItem = summary?.upcoming_installments?.[0];
-  const todayGoalTasksCount = goalStats?.today_tasks?.length ?? 0;
+  const todayTasks = goalStats?.today_tasks ?? [];
+  const firstPendingTask = todayTasks.find((t: any) => t.status !== "completed");
+  const hasAnyGoals = (goalStats?.goals?.length ?? 0) > 0;
+  const todayGoalTasksCount = todayTasks.length;
   const streakDays = goalStats?.stats?.streak ?? 0;
 
   return (
@@ -243,35 +259,81 @@ export default function DashboardPage() {
         })}
       </div>
 
-      {/* 4. كارت الربط المباشر بـ «أهدافي اليوم» */}
-      <Link
-        href="/goals"
-        className="block bg-[#141414] border border-[#C4FF00]/40 hover:border-[#C4FF00] rounded-3xl p-4 transition-all shadow-lg"
-      >
+      {/* 4. كارت الربط المباشر بـ «مهمتك الآن» */}
+      <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-4 shadow-lg space-y-3">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
-              <Target className="w-6 h-6 stroke-[2.5]" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0">
+              <Target className="w-5 h-5 stroke-[2.5]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-white">مركز تحقيق الأهداف</h3>
+                <h3 className="text-sm font-black text-white">
+                  {firstPendingTask ? "مهمتك الآن" : hasAnyGoals ? "مهام اليوم مكتملة 🎉" : "ابدأ رحلة أهدافك"}
+                </h3>
                 {streakDays > 0 && (
                   <span className="text-[10px] font-black bg-[#1D1D1D] text-[#C4FF00] px-2 py-0.5 rounded-full flex items-center gap-1 border border-[#2E2E2E]">
                     <Flame className="w-3 h-3" /> {streakDays} يوم
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#9A9A9A] font-semibold mt-0.5">
-                {todayGoalTasksCount > 0
-                  ? `عندك ${todayGoalTasksCount} مهام مجدولة النهاردة — اضغط للتركيز ⚡`
-                  : "خطط لأهدافك وقسمها بالهندسة العكسية بدون AI"}
+              <p className="text-[11px] text-[#9A9A9A] font-semibold mt-0.5">
+                {firstPendingTask
+                  ? `${firstPendingTask.goal?.title || "هدف نشط"} · ${firstPendingTask.estimated_minutes || 20} دقيقة`
+                  : hasAnyGoals
+                    ? "عاش! تقدر تراجع خطة النمو والأدوات"
+                    : "اختر مجالك والخطة هتنزل تلقائياً في ٣٠ ثانية"}
               </p>
             </div>
           </div>
-          <ChevronLeft className="w-5 h-5 text-[#C4FF00] shrink-0" />
+          <Link
+            href={hasAnyGoals ? "/goals" : "/goals/new"}
+            className="text-[11px] font-black text-[#C4FF00] flex items-center gap-0.5 hover:underline shrink-0"
+          >
+            <span>{hasAnyGoals ? "كل المهام" : "ابدأ الآن"}</span>
+            <ChevronLeft className="w-4 h-4" />
+          </Link>
         </div>
-      </Link>
+
+        {firstPendingTask ? (
+          <div className="bg-[#050505] border border-[#2A2A2A] rounded-2xl p-3 flex items-center justify-between gap-2">
+            <p className="text-xs font-black text-white truncate flex-1">
+              {firstPendingTask.title}
+            </p>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => handleCompleteTodayTask(firstPendingTask.id)}
+                disabled={completingHomeTask}
+                className="bg-[#C4FF00] text-[#050505] px-3 py-1.5 rounded-xl text-[11px] font-black active:scale-95 transition-transform disabled:opacity-60"
+              >
+                {completingHomeTask ? "..." : "تم ✓"}
+              </button>
+              <Link
+                href="/goals"
+                className="bg-[#1D1D1D] border border-[#2A2A2A] text-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold hover:border-[#C4FF00]"
+              >
+                افتح
+              </Link>
+            </div>
+          </div>
+        ) : !hasAnyGoals ? (
+          <Link
+            href="/goals/new"
+            className="block w-full text-center bg-[#C4FF00] text-[#050505] py-2.5 rounded-2xl text-xs font-black shadow-[0_0_16px_rgba(196,255,0,0.2)]"
+          >
+            + أنشئ هدفك الأول مع مدير النمو
+          </Link>
+        ) : (
+          <div className="flex items-center justify-between bg-[#050505] border border-[#2A2A2A] rounded-2xl px-3 py-2 text-[11px]">
+            <span className="text-[#9A9A9A] font-bold">
+              أنهيت {todayGoalTasksCount} من {todayGoalTasksCount} مهام اليوم
+            </span>
+            <Link href="/goals/copilot" className="text-[#C4FF00] font-black">
+              خطة النمو والأدوات ←
+            </Link>
+          </div>
+        )}
+      </div>
 
       {/* 5. إجمالي المصروفات والأقساط القادمة */}
       <div className="grid grid-cols-2 gap-3">

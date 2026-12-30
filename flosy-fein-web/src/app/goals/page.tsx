@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { goalApi, getUser } from "@/lib/api";
+import { goalApi, copilotApi, getUser } from "@/lib/api";
 import GoalsSubNav from "@/components/GoalsSubNav";
 import {
   Flame,
@@ -26,6 +26,7 @@ export default function GoalsDashboardPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
+  const [leadCampaign, setLeadCampaign] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<"today" | "goals" | "heatmap">("today");
   const [lowEnergyMode, setLowEnergyMode] = useState(false);
   const [activeTimerTaskId, setActiveTimerTaskId] = useState<number | null>(null);
@@ -44,8 +45,12 @@ export default function GoalsDashboardPage() {
         router.push("/auth/login");
         return;
       }
-      const res = await goalApi.getDashboard();
+      const [res, campaigns] = await Promise.all([
+        goalApi.getDashboard(),
+        copilotApi.getCampaigns().catch(() => []),
+      ]);
       setData(res);
+      setLeadCampaign(campaigns?.[0] ?? null);
     } catch (e) {
       console.error(e);
     } finally {
@@ -250,6 +255,25 @@ export default function GoalsDashboardPage() {
             </div>
           ) : (
             <>
+              {leadCampaign && (
+                <Link
+                  href="/goals/copilot"
+                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-2xl p-3.5 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-black text-[#C4FF00] uppercase">
+                        توجيه مدير النمو · {leadCampaign.campaign?.title}
+                      </p>
+                      <p className="text-xs font-bold text-white mt-0.5 truncate">
+                        التقدم الحالي: {leadCampaign.progress_pct ?? 0}% — اضغط لعرض الخطة والأدوات
+                      </p>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-[#C4FF00] shrink-0" />
+                  </div>
+                </Link>
+              )}
+
               <button
                 onClick={() => setLowEnergyMode(!lowEnergyMode)}
                 className={`w-full p-3 rounded-2xl border flex items-center justify-between transition-all ${
@@ -298,6 +322,43 @@ export default function GoalsDashboardPage() {
                         </div>
                         <h3 className="text-sm font-black text-white leading-snug">{task.title}</h3>
                       </div>
+
+                      {task.goal?.domain === "content" && (
+                        <Link
+                          href="/goals/studio?tab=research"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#C4FF00] bg-[#1D1D1D] border border-[#2E2E2E] hover:border-[#C4FF00] px-3 py-1.5 rounded-xl"
+                        >
+                          <span>🎬 افتح أداة العناوين والترندات</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                      {task.goal?.domain === "study" && (
+                        <Link
+                          href="/goals/studio?tab=study"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#C4FF00] bg-[#1D1D1D] border border-[#2E2E2E] hover:border-[#C4FF00] px-3 py-1.5 rounded-xl"
+                        >
+                          <span>📚 لخّص فيديو المذاكرة الآن</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                      {(task.goal?.domain === "business" || task.goal?.domain === "finance") && (
+                        <Link
+                          href="/expenses"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#C4FF00] bg-[#1D1D1D] border border-[#2E2E2E] hover:border-[#C4FF00] px-3 py-1.5 rounded-xl"
+                        >
+                          <span>💰 سجل أو راجع مصاريف الحملة</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                      {task.goal?.domain === "coding" && (
+                        <Link
+                          href="/goals/copilot"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#C4FF00] bg-[#1D1D1D] border border-[#2E2E2E] hover:border-[#C4FF00] px-3 py-1.5 rounded-xl"
+                        >
+                          <span>💻 متابعة تقدم GitHub والنمو</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
 
                       {task.postpone_count >= 3 && (
                         <button

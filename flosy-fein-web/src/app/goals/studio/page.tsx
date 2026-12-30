@@ -23,6 +23,7 @@ import {
 export default function SmartToolsHubPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"research" | "channel" | "scorer" | "study">("research");
+  const [domainFilter, setDomainFilter] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
   // 1. بحث الأفكار والترند
@@ -52,6 +53,16 @@ export default function SmartToolsHubPage() {
   useEffect(() => {
     if (!getUser()) {
       router.push("/auth/login");
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab");
+      const dom = params.get("domain");
+      if (tab === "research" || tab === "channel" || tab === "scorer" || tab === "study") {
+        setActiveTab(tab);
+      }
+      if (dom) setDomainFilter(dom);
     }
   }, [router]);
 
@@ -175,25 +186,49 @@ export default function SmartToolsHubPage() {
       {/* شريط التنقل الموحد */}
       <GoalsSubNav />
 
-      {/* التبويبات الـ 4 للأدوات (مرتبة وقابلة للتوسع) */}
-      <div className="grid grid-cols-4 gap-1 bg-[#141414] p-1.5 rounded-2xl border border-[#2A2A2A]">
-        {[
-          { id: "research", label: "الأفكار ⚡" },
-          { id: "channel", label: "القنوات 📊" },
-          { id: "scorer", label: "العناوين 🎯" },
-          { id: "study", label: "مذاكرة 📚" },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id as any)}
-            className={`py-2 rounded-xl text-[11px] font-black transition-all ${
-              activeTab === t.id ? "bg-[#C4FF00] text-[#050505]" : "text-[#9A9A9A] hover:text-white"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* التبويبات المفلترة حسب المجال */}
+      {(() => {
+        const allTabs = [
+          { id: "research", label: "الأفكار ⚡", domains: ["content"] },
+          { id: "channel", label: "القنوات 📊", domains: ["content"] },
+          { id: "scorer", label: "العناوين 🎯", domains: ["content"] },
+          { id: "study", label: "مذاكرة 📚", domains: ["study"] },
+        ];
+        const visibleTabs = domainFilter
+          ? allTabs.filter((t) => t.domains.includes(domainFilter))
+          : allTabs;
+        const gridCols = visibleTabs.length === 1 ? "grid-cols-1" : visibleTabs.length === 3 ? "grid-cols-3" : "grid-cols-4";
+        return (
+          <div className="space-y-2">
+            <div className={`grid ${gridCols} gap-1 bg-[#141414] p-1.5 rounded-2xl border border-[#2A2A2A]`}>
+              {visibleTabs.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id as any)}
+                  className={`py-2 rounded-xl text-[11px] font-black transition-all ${
+                    activeTab === t.id ? "bg-[#C4FF00] text-[#050505]" : "text-[#9A9A9A] hover:text-white"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-[11px] px-1">
+              <Link href="/goals/copilot" className="text-[#9A9A9A] hover:text-[#C4FF00] font-bold">
+                ← العودة لخطة النمو
+              </Link>
+              {domainFilter && (
+                <button
+                  onClick={() => setDomainFilter(null)}
+                  className="text-[#C4FF00] font-black hover:underline"
+                >
+                  عرض كل الأدوات
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 1. بحث الأفكار */}
       {activeTab === "research" && (
