@@ -27,7 +27,9 @@ import {
 import { EXPENSE_CATEGORIES, ExpenseSheet } from "@/components/vanta/ExpenseSheet";
 import { SalarySheet } from "@/components/vanta/SalarySheet";
 import { BudgetBreakdownSheet } from "@/components/vanta/BudgetBreakdownSheet";
-import { Calendar, Check, Receipt, Trash2 } from "lucide-react";
+import { WaveDivider } from "@/components/vanta/WaveDivider";
+import { Calendar, Check, ChevronRight, MessageSquare, Mic, Plus, Receipt, Trash2 } from "lucide-react";
+import Link from "next/link";
 
 function MoneyContent() {
   const router = useRouter();
@@ -49,6 +51,7 @@ function MoneyContent() {
   const [error, setError] = useState(false);
 
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [expenseMode, setExpenseMode] = useState<"write" | "voice">("write");
   const [editingExpense, setEditingExpense] = useState<any | null>(null);
   const [selectedExpense, setSelectedExpense] = useState<any | null>(null);
   const [confirmDeleteExpense, setConfirmDeleteExpense] = useState<any | null>(null);
@@ -238,15 +241,25 @@ function MoneyContent() {
       <Toast message={toast} />
 
       <AppBar
-        title="الفلوس"
+        title="المصاريف والميزانية"
+        subtitle="أداة شخصية إضافية من حسابي"
         action={
-          <button
-            type="button"
-            onClick={() => setSalarySheetOpen(true)}
-            className="min-h-[44px] px-2 text-[13px] font-semibold text-[#C4FF00]"
-          >
-            تعديل المرتب
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSalarySheetOpen(true)}
+              className="min-h-[44px] px-2 text-[13px] font-semibold text-[#C4FF00]"
+            >
+              المرتب
+            </button>
+            <Link
+              href="/account"
+              aria-label="رجوع لحسابي"
+              className="w-[44px] h-[44px] rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF]"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </Link>
+          </div>
         }
       />
 
@@ -270,58 +283,65 @@ function MoneyContent() {
                 <PrimaryButton onClick={() => setSalarySheetOpen(true)}>ابدأ</PrimaryButton>
               </Card>
             ) : (
-              <Card className="space-y-3">
-                <div onClick={() => setBreakdownOpen(true)} className="cursor-pointer space-y-1">
-                  <span className="text-[11px] font-semibold text-[#9A9A9A] block">فاضل من مرتبك</span>
+              <section className="vanta-bento-tile bg-[#141414]">
+                <div
+                  onClick={() => setBreakdownOpen(true)}
+                  className="bg-[#C4FF00] text-[#050505] px-4 pt-4 pb-3 cursor-pointer space-y-0.5"
+                >
+                  <span className="text-[12px] font-bold text-[#050505]/70 block">فاضل من مرتبك</span>
                   <MoneyText
                     amount={summary.budget?.available_month ?? 0}
                     decimals={0}
-                    className={`text-[32px] font-bold ${
-                      (summary.budget?.available_month ?? 0) < 0 ? "text-[#FF2357]" : "text-[#FFFFFF]"
+                    className={`text-[30px] font-bold ${
+                      (summary.budget?.available_month ?? 0) < 0 ? "text-[#FF2357]" : "text-[#050505]"
                     }`}
-                    currencyClassName="text-[13px] font-semibold text-[#9A9A9A]"
+                    currencyClassName="text-[13px] font-bold text-[#050505]/75"
                   />
-                  <p className="text-[11px] font-semibold text-[#9A9A9A] font-display tabular-nums">
+                  <p className="text-[12px] font-semibold text-[#050505]/75 font-display tabular-nums">
                     من <bdi>{formatMoney(sal, 0)}</bdi> · يوم القبض <bdi>{summary.salary?.day}</bdi> · فاضل{" "}
                     <bdi>{summary.fiscal_period?.days_remaining}</bdi> أيام
                   </p>
                 </div>
 
-                {/* شريط توزيع 4 أقسام */}
-                <div className="w-full h-[6px] bg-[#2A2A2A] rounded-[999px] overflow-hidden flex">
-                  <div style={{ width: `${(expSum / denom) * 100}%`, backgroundColor: "#8C8C8C" }} />
-                  <div style={{ width: `${(instSum / denom) * 100}%`, backgroundColor: "#ADADAD" }} />
-                  <div style={{ width: `${(goalSum / denom) * 100}%`, backgroundColor: "#CECECE" }} />
-                  <div style={{ width: `${(availSum / denom) * 100}%`, backgroundColor: "#ECECEC" }} />
-                </div>
+                <WaveDivider topColor="#C4FF00" bottomColor="#141414" height={16} parallax />
 
-                {/* مفتاح الأرقام التفاعلي */}
-                <div className="flex flex-wrap gap-x-2 gap-y-1 text-[11px] font-semibold text-[#9A9A9A] font-display tabular-nums">
-                  <span>
-                    مصروفات <bdi>{formatMoney(expSum, 0)}</bdi>
-                  </span>
-                  <span>·</span>
-                  <button
-                    type="button"
-                    onClick={() => handleTabChange("installments")}
-                    className="hover:text-[#C4FF00]"
-                  >
-                    أقساط <bdi>{formatMoney(instSum, 0)}</bdi>
-                  </button>
-                  <span>·</span>
-                  <button
-                    type="button"
-                    onClick={() => router.push("/plan")}
-                    className="hover:text-[#C4FF00]"
-                  >
-                    محجوز <bdi>{formatMoney(goalSum, 0)}</bdi>
-                  </button>
-                  <span>·</span>
-                  <span className="text-[#FFFFFF]">
-                    متاح <bdi>{formatMoney(availSum, 0)}</bdi>
-                  </span>
+                <div className="p-4 pt-1 space-y-2.5">
+                  {/* شريط توزيع 4 أقسام */}
+                  <div className="w-full h-[6px] bg-[#2A2A2A] rounded-[999px] overflow-hidden flex">
+                    <div style={{ width: `${(expSum / denom) * 100}%`, backgroundColor: "#8C8C8C" }} />
+                    <div style={{ width: `${(instSum / denom) * 100}%`, backgroundColor: "#ADADAD" }} />
+                    <div style={{ width: `${(goalSum / denom) * 100}%`, backgroundColor: "#CECECE" }} />
+                    <div style={{ width: `${(availSum / denom) * 100}%`, backgroundColor: "#ECECEC" }} />
+                  </div>
+
+                  {/* مفتاح الأرقام التفاعلي */}
+                  <div className="flex flex-wrap gap-x-2 gap-y-1 text-[12px] font-semibold text-[#9A9A9A] font-display tabular-nums">
+                    <span>
+                      مصروفات <bdi>{formatMoney(expSum, 0)}</bdi>
+                    </span>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange("installments")}
+                      className="hover:text-[#C4FF00]"
+                    >
+                      أقساط <bdi>{formatMoney(instSum, 0)}</bdi>
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/plan")}
+                      className="hover:text-[#C4FF00]"
+                    >
+                      محجوز <bdi>{formatMoney(goalSum, 0)}</bdi>
+                    </button>
+                    <span>·</span>
+                    <span className="text-[#FFFFFF]">
+                      متاح <bdi>{formatMoney(availSum, 0)}</bdi>
+                    </span>
+                  </div>
                 </div>
-              </Card>
+              </section>
             )}
 
             {/* 3. التبويبين */}
@@ -509,25 +529,59 @@ function MoneyContent() {
         )}
       </div>
 
-      {/* زر الإجراء الثابت فوق التنقل */}
-      <div className="fixed bottom-[76px] left-0 right-0 max-w-md mx-auto px-4 z-30">
+      {/* شريط الإجراء الثابت فوق التنقل (مع زر ميكروفون ظاهر) */}
+      <div className="fixed bottom-[80px] left-0 right-0 max-w-md mx-auto px-5 z-30 pointer-events-none flex justify-center">
         {tab === "expenses" ? (
-          <PrimaryButton
-            onClick={() => {
-              setEditingExpense(null);
-              setExpenseSheetOpen(true);
-            }}
-          >
-            + سجّل مصروف
-          </PrimaryButton>
+          <div className="pointer-events-auto vanta-glass-dock rounded-[999px] p-1.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingExpense(null);
+                setExpenseMode("write");
+                setExpenseSheetOpen(true);
+              }}
+              className="min-h-[44px] pl-4 pr-3.5 rounded-[999px] bg-[#1D1D1D] hover:bg-[#2A2A2A] text-[#FFFFFF] text-[14px] font-semibold flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4 text-[#C4FF00] stroke-[2.4]" />
+              <span>سجّل مصروف</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingExpense(null);
+                setExpenseMode("voice");
+                setExpenseSheetOpen(true);
+              }}
+              aria-label="سجّل مصروف بالصوت"
+              title="سجّل مصروف بالصوت"
+              className="w-[44px] h-[44px] rounded-[999px] bg-[#C4FF00] text-[#050505] flex items-center justify-center shrink-0"
+            >
+              <Mic className="w-[19px] h-[19px] stroke-[2.2]" />
+            </button>
+
+            <Link
+              href="/assistant"
+              aria-label="افتح المساعد الشخصي"
+              title="المساعد الشخصي"
+              className="w-[44px] h-[44px] rounded-[999px] hover:bg-[#1D1D1D] text-[#FFFFFF] flex items-center justify-center shrink-0"
+            >
+              <MessageSquare className="w-[19px] h-[19px] stroke-[1.9]" />
+            </Link>
+          </div>
         ) : (
-          <PrimaryButton onClick={() => setInstSheetOpen(true)}>+ أضف قسط</PrimaryButton>
+          <div className="pointer-events-auto w-full">
+            <PrimaryButton onClick={() => setInstSheetOpen(true)} className="rounded-full">
+              + أضف قسط
+            </PrimaryButton>
+          </div>
         )}
       </div>
 
       {/* الشيتات المشتركة */}
       <ExpenseSheet
         open={expenseSheetOpen}
+        initialMode={expenseMode}
         onClose={() => setExpenseSheetOpen(false)}
         initialExpense={editingExpense}
         onSaved={(msg) => {

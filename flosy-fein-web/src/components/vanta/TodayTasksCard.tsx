@@ -1,19 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goalApi } from "@/lib/api";
-import { Card, PrimaryButton, SecondaryButton, Sheet } from "@/components/ui";
-import { Check } from "lucide-react";
+import { resolveTaskTool } from "@/lib/taskLinks";
+import { PrimaryButton, SecondaryButton, Sheet } from "@/components/ui";
+import { WaveDivider } from "@/components/vanta/WaveDivider";
+import { ArrowLeft, Check } from "lucide-react";
 
+/**
+ * كارت مهام مدمج ومقسوم بموجة + زر "ابدأ" يفتح الأداة المناسبة لتنفيذ كل مهمة
+ */
 export function TodayTasksCard({
   todayTasks,
   hasActiveGoal,
+  activeDomain,
   onUpdated,
   onToast,
 }: {
   todayTasks: { completed: number; total: number; items: any[] };
   hasActiveGoal: boolean;
+  activeDomain?: string | null;
   onUpdated: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -24,17 +32,19 @@ export function TodayTasksCard({
   const items = todayTasks?.items || [];
   const total = todayTasks?.total ?? 0;
   const completed = todayTasks?.completed ?? 0;
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   const handleComplete = async (task: any) => {
     if (busyId || task.status === "completed") return;
     setBusyId(task.id);
     try {
       await goalApi.completeTask(task.id);
-      onToast(`+${task.xp_earned || 10} XP`);
+      const pts = task.xp_earned || 10;
+      onToast(`ممتاز! أخدت ${pts} نقطة`);
       setSelectedTask(null);
       onUpdated();
     } catch (err: any) {
-      onToast(err?.message || "تعذر إكمال المهمة");
+      onToast(err?.message || "ما قدرناش نسجّل المهمة — جرّب تاني");
     } finally {
       setBusyId(null);
     }
@@ -49,7 +59,7 @@ export function TodayTasksCard({
       setSelectedTask(null);
       onUpdated();
     } catch (err: any) {
-      onToast(err?.message || "تعذر التأجيل");
+      onToast(err?.message || "تعذر التأجيل — جرّب تاني");
     } finally {
       setBusyId(null);
     }
@@ -57,100 +67,152 @@ export function TodayTasksCard({
 
   if (!hasActiveGoal) {
     return (
-      <Card className="space-y-3">
-        <h2 className="text-[15px] font-bold text-[#FFFFFF]">مهمة النهاردة</h2>
-        <p className="text-[13px] text-[#9A9A9A]">لسه مختارتش هدف</p>
-        <PrimaryButton onClick={() => router.push("/plan")}>اختار هدفك</PrimaryButton>
-      </Card>
+      <section className="vanta-bento-tile bg-[#141414] flex items-center justify-between gap-3 px-4 py-3.5 animate-rise stagger-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold text-[#FFFFFF]">مهمة النهاردة</h2>
+          <p className="text-[12px] text-[#9A9A9A] truncate">اختار هدف وتطلعلك مهمة كل يوم</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => router.push("/plan/new")}
+          className="min-h-[44px] px-4 rounded-full bg-[#1D1D1D] text-[#C4FF00] text-[13px] font-bold shrink-0"
+        >
+          ابدأ
+        </button>
+      </section>
     );
   }
 
+  const selectedTool = selectedTask ? resolveTaskTool(selectedTask.title, activeDomain) : null;
+
   return (
     <>
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-bold text-[#FFFFFF]">مهمة النهاردة</h2>
-          <span className="text-[11px] font-semibold text-[#9A9A9A] font-display tabular-nums">
-            <bdi>{completed}</bdi> من <bdi>{total}</bdi>
-          </span>
+      <section className="vanta-bento-tile bg-[#141414] animate-rise stagger-3">
+        <div className="bg-[#1D1D1D] px-4 pt-3 pb-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-bold text-[#FFFFFF]">مهمة النهاردة</h2>
+            <span className="text-[12px] font-bold font-display tabular-nums text-[#9A9A9A]">
+              <bdi className="text-[#C4FF00]">{completed}</bdi> / <bdi>{total}</bdi>
+            </span>
+          </div>
+          {total > 0 && (
+            <div className="w-full h-[4px] bg-[#2A2A2A] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#C4FF00] rounded-full transition-all duration-500 ease-out"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          )}
         </div>
 
-        {items.length === 0 ? (
-          <p className="text-[13px] text-[#9A9A9A]">مفيش مهام النهاردة. خد يوم راحة.</p>
-        ) : (
-          <div className="divide-y divide-[#2A2A2A]">
-            {items.slice(0, 3).map((task: any) => {
-              const isDone = task.status === "completed";
-              return (
-                <div
-                  key={task.id}
-                  className={`py-2.5 flex items-center justify-between gap-3 transition-opacity duration-150 ${
-                    isDone ? "opacity-50" : ""
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-label={`إنهاء ${task.title}`}
-                    disabled={isDone || busyId === task.id}
-                    onClick={() => handleComplete(task)}
-                    className={`w-[24px] h-[24px] rounded-[8px] border flex items-center justify-center shrink-0 transition-colors duration-150 ${
-                      isDone
-                        ? "bg-[#C4FF00] border-[#C4FF00] text-[#050505]"
-                        : "bg-transparent border-[#3A3A3A] hover:border-[#C4FF00]"
+        <WaveDivider topColor="#1D1D1D" bottomColor="#141414" height={12} />
+
+        <div className="bg-[#141414] px-4 pb-3 pt-0.5">
+          {items.length === 0 ? (
+            <p className="text-[14px] text-[#9A9A9A] py-1">
+              مفيش مهام مجدولة النهاردة — استريح أو جهّز فكرة الفيديو الجاي.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#2A2A2A]/60">
+              {items.slice(0, 3).map((task: any) => {
+                const isDone = task.status === "completed";
+                const tool = !isDone ? resolveTaskTool(task.title, activeDomain) : null;
+                return (
+                  <div
+                    key={task.id}
+                    className={`py-1.5 first:pt-0 last:pb-0 flex items-center gap-1.5 transition-opacity duration-150 ${
+                      isDone ? "opacity-45" : ""
                     }`}
                   >
-                    {isDone && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => !isDone && setSelectedTask(task)}
-                    className="flex-1 min-w-0 text-right"
-                  >
-                    <p
-                      className={`text-[14px] font-semibold truncate ${
-                        isDone ? "line-through text-[#9A9A9A]" : "text-[#FFFFFF]"
-                      }`}
+                    <button
+                      type="button"
+                      aria-label={`إنهاء ${task.title}`}
+                      disabled={isDone || busyId === task.id}
+                      onClick={() => handleComplete(task)}
+                      className="w-[44px] h-[44px] -mr-2 flex items-center justify-center shrink-0 active:scale-90 transition-transform"
                     >
-                      {task.title}
-                    </p>
-                    <p className="text-[11px] text-[#9A9A9A]">
-                      <bdi>{task.duration_minutes || 10}</bdi> دقايق
-                    </p>
-                  </button>
+                      <span
+                        className={`w-[22px] h-[22px] rounded-full flex items-center justify-center transition-colors duration-150 ${
+                          isDone
+                            ? "bg-[#C4FF00] text-[#050505]"
+                            : "border-[1.8px] border-[#3A3A3A]"
+                        }`}
+                      >
+                        {isDone && <Check className="w-3.5 h-3.5 stroke-[2.75]" />}
+                      </span>
+                    </button>
 
-                  <span className="text-[12px] font-semibold text-[#C4FF00] font-display tabular-nums shrink-0">
-                    <bdi>{task.xp_earned || 10}</bdi> XP
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
+                    <button
+                      type="button"
+                      onClick={() => !isDone && setSelectedTask(task)}
+                      className="flex-1 min-w-0 min-h-[44px] text-right flex flex-col justify-center"
+                    >
+                      <p
+                        className={`text-[15px] font-medium truncate ${
+                          isDone ? "line-through text-[#9A9A9A]" : "text-[#FFFFFF]"
+                        }`}
+                      >
+                        {task.title}
+                      </p>
+                      <p className="text-[12px] font-medium text-[#9A9A9A]">
+                        <bdi>{task.duration_minutes || 10}</bdi> دقيقة · +
+                        <bdi>{task.xp_earned || 10}</bdi> نقطة
+                      </p>
+                    </button>
+
+                    {tool ? (
+                      <Link
+                        href={tool.href}
+                        className="min-h-[36px] px-3 rounded-full bg-[#1D1D1D] text-[#C4FF00] text-[12px] font-bold flex items-center gap-1 shrink-0"
+                      >
+                        <span>ابدأ</span>
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                      </Link>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
 
       <Sheet
         open={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
         title={selectedTask?.title || "المهمة"}
       >
-        <p className="text-[13px] text-[#9A9A9A]">
+        <p className="text-[15px] text-[#9A9A9A]">
           المدة المتوقعة: <bdi>{selectedTask?.duration_minutes || 10}</bdi> دقيقة ·{" "}
-          <bdi>{selectedTask?.xp_earned || 10}</bdi> XP
+          <bdi>{selectedTask?.xp_earned || 10}</bdi> نقطة
         </p>
-        <div className="space-y-2">
+        <div className="space-y-2.5">
+          {selectedTool && (
+            <SecondaryButton
+              className="rounded-full"
+              onClick={() => {
+                setSelectedTask(null);
+                router.push(selectedTool.href);
+              }}
+            >
+              <span>{selectedTool.label}</span>
+              <ArrowLeft className="w-4 h-4" />
+            </SecondaryButton>
+          )}
           <PrimaryButton
+            className="rounded-full"
             loading={busyId === selectedTask?.id}
             onClick={() => selectedTask && handleComplete(selectedTask)}
           >
-            تم
+            خلّصت المهمة
           </PrimaryButton>
           {selectedTask && (selectedTask.postpone_count ?? 0) < 1 && (
             <SecondaryButton
+              className="rounded-full"
               disabled={busyId === selectedTask?.id}
               onClick={() => selectedTask && handlePostpone(selectedTask)}
             >
-              مش النهاردة (تأجيل لبكرة)
+              أجّلها لبكرة
             </SecondaryButton>
           )}
         </div>

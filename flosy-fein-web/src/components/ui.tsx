@@ -15,17 +15,21 @@ export function AppBar({
   action?: React.ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-30 bg-[#050505] border-b border-[#2A2A2A] px-4 min-h-[52px] py-2 flex items-center justify-between">
-      <div>
-        <h1 className="text-[20px] font-bold leading-[1.3] text-[#FFFFFF]">{title}</h1>
-        {subtitle && <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">{subtitle}</p>}
+    <header className="sticky top-0 z-30 vanta-nav-glass px-5 min-h-[60px] py-3 flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        {subtitle && (
+          <p className="text-[12px] font-medium text-[#9A9A9A] mb-0.5 truncate">{subtitle}</p>
+        )}
+        <h1 className="text-[24px] font-bold leading-[1.2] tracking-[-0.01em] text-[#FFFFFF] truncate">
+          {title}
+        </h1>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>
   );
 }
 
-// 2. Card
+// 2. Card (سطح لوني ناعم بدون حدود قاسية)
 export function Card({
   children,
   className = "",
@@ -38,8 +42,11 @@ export function Card({
   return (
     <div
       onClick={onClick}
-      className={`bg-[#141414] border border-[#2A2A2A] rounded-[12px] p-4 transition-colors duration-150 ease-out ${
-        onClick ? "cursor-pointer hover:border-[#3A3A3A]" : ""
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => (e.key === "Enter" || e.key === " ") && onClick() : undefined}
+      className={`vanta-tonal-card p-5 transition-colors duration-150 ease-out ${
+        onClick ? "cursor-pointer hover:bg-[#1D1D1D] active:scale-[0.99]" : ""
       } ${className}`}
     >
       {children}
@@ -51,8 +58,8 @@ export function Card({
 export function MoneyText({
   amount,
   decimals = 2,
-  className = "text-[14px] font-semibold text-[#FFFFFF]",
-  currencyClassName = "text-[11px] font-semibold text-[#9A9A9A]",
+  className = "text-[16px] font-semibold text-[#FFFFFF]",
+  currencyClassName = "text-[12px] font-semibold text-[#9A9A9A]",
   showSign = false,
 }: {
   amount: number | string | null | undefined;
@@ -103,16 +110,18 @@ export function ListRow({
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {icon && (
-          <div className="w-8 h-8 rounded-[999px] bg-[#1D1D1D] border border-[#2A2A2A] flex items-center justify-center shrink-0 text-[#9A9A9A]">
+          <div className="w-10 h-10 rounded-[999px] bg-[#1D1D1D] border border-[#2A2A2A] flex items-center justify-center shrink-0 text-[#9A9A9A]">
             {icon}
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold text-[#FFFFFF] truncate">{title}</p>
-          {subtitle && <p className="text-[11px] font-semibold text-[#9A9A9A] truncate">{subtitle}</p>}
+          <p className="text-[16px] font-semibold text-[#FFFFFF] truncate">{title}</p>
+          {subtitle && (
+            <p className="text-[12px] font-semibold text-[#9A9A9A] truncate">{subtitle}</p>
+          )}
         </div>
       </div>
-      {end && <div className="w-[96px] shrink-0 text-left flex justify-end">{end}</div>}
+      {end && <div className="shrink-0 text-left flex justify-end">{end}</div>}
     </div>
   );
 }
@@ -142,10 +151,10 @@ export function PrimaryButton({
       onClick={onClick}
       disabled={isDisabled}
       aria-label={ariaLabel}
-      className={`w-full h-[48px] px-4 rounded-[12px] font-bold text-[14px] flex items-center justify-center gap-2 transition-colors duration-150 ease-out ${
+      className={`w-full min-h-[48px] px-4 rounded-[12px] font-bold text-[15px] flex items-center justify-center gap-2 transition-colors duration-150 ease-out ${
         isDisabled
           ? "bg-[#2A2A2A] text-[#666666] cursor-not-allowed"
-          : "bg-[#C4FF00] text-[#050505] hover:bg-[#D4FF33]"
+          : "bg-[#C4FF00] text-[#050505] hover:opacity-90 active:opacity-80"
       } ${className}`}
     >
       {loading ? "جاري التنفيذ..." : children}
@@ -175,7 +184,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
-      className={`w-full h-[48px] px-4 rounded-[12px] font-bold text-[14px] border border-[#3A3A3A] text-[#FFFFFF] bg-transparent hover:bg-[#1D1D1D] flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-40 ${className}`}
+      className={`w-full min-h-[48px] px-4 rounded-[12px] font-bold text-[15px] border border-[#3A3A3A] text-[#FFFFFF] bg-[#141414] hover:bg-[#1D1D1D] flex items-center justify-center gap-2 transition-colors duration-150 ease-out disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -197,7 +206,7 @@ export function Chip({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`h-[32px] px-3 rounded-[999px] text-[12px] font-semibold border shrink-0 transition-colors duration-150 ease-out ${
+      className={`min-h-[44px] px-4 rounded-[999px] text-[13px] font-semibold border shrink-0 transition-colors duration-150 ease-out ${
         selected
           ? "bg-[#1D1D1D] border-[#C4FF00] text-[#C4FF00]"
           : "bg-transparent border-[#2A2A2A] text-[#9A9A9A] hover:text-[#FFFFFF]"
@@ -230,7 +239,7 @@ export function SegmentedControl<T extends string>({
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value)}
-            className={`min-h-[40px] px-2 rounded-[8px] text-[13px] font-bold transition-colors duration-150 ease-out ${
+            className={`min-h-[44px] px-2 rounded-[8px] text-[13px] font-bold transition-colors duration-150 ease-out ${
               active ? "bg-[#2A2A2A] text-[#FFFFFF]" : "text-[#9A9A9A] hover:text-[#FFFFFF]"
             }`}
           >
@@ -257,7 +266,7 @@ export function Sheet({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center"
+      className="fixed inset-0 z-50 bg-[#050505]/80 flex items-end sm:items-center justify-center"
       onClick={onClose}
     >
       <div
@@ -266,13 +275,13 @@ export function Sheet({
         dir="rtl"
       >
         <div className="w-10 h-1 bg-[#3A3A3A] rounded-[999px] mx-auto" />
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-bold text-[#FFFFFF]">{title}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[17px] font-bold text-[#FFFFFF]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="w-[44px] h-[44px] flex items-center justify-center text-[#9A9A9A] hover:text-[#FFFFFF]"
+            className="w-[44px] h-[44px] flex items-center justify-center rounded-[10px] text-[#9A9A9A] hover:text-[#FFFFFF]"
           >
             <X className="w-5 h-5 stroke-[1.75]" />
           </button>
@@ -298,14 +307,14 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <Card className="text-center py-6 space-y-2">
+    <Card className="text-center py-6 space-y-2.5">
       <div className="flex justify-center text-[#9A9A9A]">
         {icon || <Inbox className="w-8 h-8 stroke-[1.75]" />}
       </div>
-      <h3 className="text-[15px] font-bold text-[#FFFFFF]">{title}</h3>
-      <p className="text-[13px] text-[#9A9A9A]">{description}</p>
+      <h3 className="text-[16px] font-bold text-[#FFFFFF]">{title}</h3>
+      <p className="text-[14px] text-[#9A9A9A] leading-relaxed">{description}</p>
       {actionLabel && onAction && (
-        <div className="pt-2 max-w-[220px] mx-auto">
+        <div className="pt-2 max-w-[240px] mx-auto">
           <PrimaryButton onClick={onAction}>{actionLabel}</PrimaryButton>
         </div>
       )}
@@ -315,20 +324,20 @@ export function EmptyState({
 
 // 11. ErrorState
 export function ErrorState({
-  message = "مش قادر أجيب بياناتك",
+  message = "حصلت مشكلة في تحميل البيانات — تأكد من النت وجرّب تاني",
   onRetry,
 }: {
   message?: string;
   onRetry?: () => void;
 }) {
   return (
-    <Card className="text-center py-6 space-y-2 border-[#FF2357]/40">
+    <Card className="text-center py-6 space-y-3 border-[#FF2357]/40">
       <div className="flex justify-center text-[#FF2357]">
         <AlertCircle className="w-8 h-8 stroke-[1.75]" />
       </div>
-      <p className="text-[14px] font-semibold text-[#FFFFFF]">{message}</p>
+      <p className="text-[15px] font-semibold text-[#FFFFFF] leading-relaxed">{message}</p>
       {onRetry && (
-        <div className="pt-2 max-w-[180px] mx-auto">
+        <div className="pt-1 max-w-[200px] mx-auto">
           <SecondaryButton onClick={onRetry}>حاول تاني</SecondaryButton>
         </div>
       )}
@@ -351,7 +360,7 @@ export function ProgressBar({
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <div className="w-full h-[6px] bg-[#2A2A2A] rounded-[999px] overflow-hidden">
+    <div className="w-full h-[8px] bg-[#2A2A2A] rounded-[999px] overflow-hidden">
       <div
         className="h-full rounded-[999px] transition-all duration-150 ease-out"
         style={{ width: `${clamped}%`, backgroundColor: color }}
@@ -369,13 +378,13 @@ export function StatusBadge({
   label?: string;
 }) {
   const config = {
-    paid: { text: label || "تم الدفع", cls: "text-[#00BB7F] bg-[#00BB7F]/12" },
-    overdue: { text: label || "متأخر", cls: "text-[#FF2357] bg-[#FF2357]/12" },
-    upcoming: { text: label || "جاي", cls: "text-[#9A9A9A] bg-[#9A9A9A]/12" },
+    paid: { text: label || "تم الدفع", cls: "text-[#00BB7F] bg-[#00BB7F]/15" },
+    overdue: { text: label || "متأخر", cls: "text-[#FF2357] bg-[#FF2357]/15" },
+    upcoming: { text: label || "جاي", cls: "text-[#9A9A9A] bg-[#9A9A9A]/15" },
   }[status];
 
   return (
-    <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-[999px] ${config.cls}`}>
+    <span className={`text-[12px] font-semibold px-2.5 py-1 rounded-[999px] ${config.cls}`}>
       {config.text}
     </span>
   );
@@ -385,7 +394,7 @@ export function StatusBadge({
 export function DateText({
   date,
   mode = "date",
-  className = "text-[11px] font-semibold text-[#9A9A9A]",
+  className = "text-[12px] font-semibold text-[#9A9A9A]",
 }: {
   date: string | Date;
   mode?: "date" | "weekday" | "relative";
@@ -413,17 +422,15 @@ export function FormField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-[11px] font-semibold text-[#9A9A9A]">{label}</label>
+      <label className="block text-[12px] font-semibold text-[#9A9A9A]">{label}</label>
       <div
         className={`rounded-[8px] border transition-colors duration-150 ${
-          error
-            ? "border-[#FF2357]"
-            : "border-[#2A2A2A] focus-within:border-[#C4FF00]"
+          error ? "border-[#FF2357]" : "border-[#2A2A2A] focus-within:border-[#C4FF00]"
         } bg-[#141414]`}
       >
         {children}
       </div>
-      {error && <p className="text-[11px] font-semibold text-[#FF2357]">{error}</p>}
+      {error && <p className="text-[12px] font-semibold text-[#FF2357]">{error}</p>}
     </div>
   );
 }
@@ -432,7 +439,10 @@ export function FormField({
 export function Toast({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <div className="fixed bottom-[136px] left-1/2 -translate-x-1/2 z-50 max-w-[90%] bg-[#1D1D1D] border border-[#C4FF00] text-[#FFFFFF] px-4 py-2 rounded-[999px] text-[12px] font-semibold whitespace-nowrap">
+    <div
+      role="status"
+      className="fixed bottom-[152px] left-1/2 -translate-x-1/2 z-50 max-w-[92%] bg-[#1D1D1D] border border-[#C4FF00] text-[#FFFFFF] px-4 py-2.5 rounded-[999px] text-[13px] font-semibold text-center"
+    >
       {message}
     </div>
   );
@@ -474,17 +484,17 @@ export function DateInput({
   };
 
   return (
-    <div className="relative w-full h-[48px] flex items-center justify-between px-3">
+    <div className="relative w-full min-h-[48px] flex items-center justify-between px-3">
       <button
         type="button"
         onClick={openPicker}
         aria-label={ariaLabel}
-        className="w-full h-full flex items-center justify-between text-[14px] font-semibold text-[#FFFFFF]"
+        className="w-full min-h-[48px] flex items-center justify-between text-[15px] font-semibold text-[#FFFFFF]"
       >
         <bdi className="font-display tabular-nums" dir="ltr">
           {formatDMY(value)}
         </bdi>
-        <Calendar className="w-4 h-4 text-[#9A9A9A] shrink-0" />
+        <Calendar className="w-5 h-5 text-[#9A9A9A] shrink-0" />
       </button>
       <input
         ref={inputRef}
@@ -499,7 +509,7 @@ export function DateInput({
   );
 }
 
-// 19. Badge (شارات الحالة بتباين واضح وبأحجام مقروءة >= 11px)
+// 19. Badge (تلتزم حصراً بألوان tokens.ts)
 export type BadgeTone = "volt" | "emerald" | "amber" | "sky" | "rose" | "neutral";
 
 export function Badge({
@@ -512,23 +522,23 @@ export function Badge({
   className?: string;
 }) {
   const tones: Record<BadgeTone, string> = {
-    volt: "bg-[#C4FF00]/14 text-[#C4FF00] border-[#C4FF00]/30",
-    emerald: "bg-[#00BB7F]/14 text-[#34D399] border-[#00BB7F]/30",
-    amber: "bg-[#F99C00]/14 text-[#FBBF24] border-[#F99C00]/30",
-    sky: "bg-[#38BDF8]/14 text-[#7DD3FC] border-[#38BDF8]/30",
-    rose: "bg-[#FF2357]/14 text-[#FB7185] border-[#FF2357]/30",
-    neutral: "bg-[#1D1D1D] text-[#C4C4C4] border-[#2E2E2E]",
+    volt: "bg-[#C4FF00]/15 text-[#C4FF00] border-[#C4FF00]/35",
+    emerald: "bg-[#00BB7F]/15 text-[#00BB7F] border-[#00BB7F]/35",
+    amber: "bg-[#F99C00]/15 text-[#F99C00] border-[#F99C00]/35",
+    sky: "bg-[#1D1D1D] text-[#FFFFFF] border-[#3A3A3A]",
+    rose: "bg-[#FF2357]/15 text-[#FF2357] border-[#FF2357]/35",
+    neutral: "bg-[#1D1D1D] text-[#9A9A9A] border-[#2A2A2A]",
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[999px] border text-[11px] font-bold leading-tight whitespace-nowrap ${tones[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[999px] border text-[12px] font-bold leading-tight whitespace-nowrap ${tones[tone]} ${className}`}
     >
       {children}
     </span>
   );
 }
 
-// 20. SectionHeader (عنوان قسم موحد مع أيقونة واختصار إجراء)
+// 20. SectionHeader
 export function SectionHeader({
   icon,
   title,
@@ -544,14 +554,16 @@ export function SectionHeader({
     <div className="flex items-start justify-between gap-2">
       <div className="flex items-center gap-2.5 min-w-0">
         {icon && (
-          <div className="w-8 h-8 rounded-[10px] bg-[#1A1A1A] border border-[#2B2B2B] text-[#C4FF00] flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-[10px] bg-[#1D1D1D] border border-[#2A2A2A] text-[#C4FF00] flex items-center justify-center shrink-0">
             {icon}
           </div>
         )}
         <div className="min-w-0">
-          <h3 className="text-[14px] font-bold text-[#FFFFFF] leading-snug">{title}</h3>
+          <h3 className="text-[16px] font-bold text-[#FFFFFF] leading-snug">{title}</h3>
           {subtitle && (
-            <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5 leading-relaxed">{subtitle}</p>
+            <p className="text-[12px] font-semibold text-[#9A9A9A] mt-0.5 leading-relaxed">
+              {subtitle}
+            </p>
           )}
         </div>
       </div>
@@ -560,7 +572,7 @@ export function SectionHeader({
   );
 }
 
-// 21. MetricTile (مربع مؤشر رقمي نظيف بتباين عالٍ)
+// 21. MetricTile
 export function MetricTile({
   label,
   value,
@@ -576,27 +588,29 @@ export function MetricTile({
 }) {
   return (
     <div
-      className={`rounded-[12px] bg-[#0B0B0B] border border-[#242424] px-3 py-2.5 flex flex-col justify-between gap-1 ${className}`}
+      className={`rounded-[12px] bg-[#050505] border border-[#2A2A2A] px-3 py-2.5 flex flex-col justify-between gap-1 ${className}`}
     >
-      <span className="text-[11px] font-semibold text-[#9A9A9A] leading-tight">{label}</span>
+      <span className="text-[12px] font-semibold text-[#9A9A9A] leading-tight">{label}</span>
       <bdi
         dir="ltr"
-        className={`text-[15px] font-black font-display tabular-nums leading-tight ${
+        className={`text-[18px] font-black font-display tabular-nums leading-tight ${
           accent ? "text-[#C4FF00]" : "text-[#FFFFFF]"
         }`}
       >
         {value}
       </bdi>
-      {sublabel && <span className="text-[11px] font-semibold text-[#7E7E7E] leading-tight">{sublabel}</span>}
+      {sublabel && (
+        <span className="text-[12px] font-semibold text-[#9A9A9A] leading-tight">{sublabel}</span>
+      )}
     </div>
   );
 }
 
-// 22. RingGauge (مؤشر دائري SVG للدرجات والنسب بدون مكتبات ثقيلة)
+// 22. RingGauge (مؤشر دائري SVG للدرجات والنسب)
 export function RingGauge({
   value,
   max = 100,
-  size = 64,
+  size = 68,
   strokeWidth = 6,
   color = "#C4FF00",
   label,
@@ -627,7 +641,7 @@ export function RingGauge({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#252525"
+          stroke="#2A2A2A"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -644,18 +658,18 @@ export function RingGauge({
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
-        <bdi className="text-[14px] font-black font-display tabular-nums text-[#FFFFFF]">
+        <bdi className="text-[15px] font-black font-display tabular-nums text-[#FFFFFF]">
           {label ?? Math.round(safeVal)}
         </bdi>
         {sublabel && (
-          <span className="text-[11px] font-semibold text-[#8A8A8A] mt-0.5">{sublabel}</span>
+          <span className="text-[12px] font-semibold text-[#9A9A9A] mt-0.5">{sublabel}</span>
         )}
       </div>
     </div>
   );
 }
 
-// 23. BarRow (شريط أفقي واضح لعرض توزيع الأوزان والدرجات)
+// 23. BarRow
 export function BarRow({
   label,
   value,
@@ -676,19 +690,19 @@ export function BarRow({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2 text-[12px]">
-        <span className="font-semibold text-[#E5E5E5] truncate">{label}</span>
+      <div className="flex items-center justify-between gap-2 text-[13px]">
+        <span className="font-semibold text-[#FFFFFF] truncate">{label}</span>
         <bdi className="font-bold font-display tabular-nums text-[#C4FF00] shrink-0">
           {displayValue ?? `${pct}%`}
         </bdi>
       </div>
-      <div className="w-full h-[6px] bg-[#222222] rounded-[999px] overflow-hidden">
+      <div className="w-full h-[8px] bg-[#2A2A2A] rounded-[999px] overflow-hidden">
         <div
           className="h-full rounded-[999px] transition-all duration-300 ease-out"
           style={{ width: `${Math.max(2, pct)}%`, backgroundColor: color }}
         />
       </div>
-      {hint && <p className="text-[11px] font-semibold text-[#8A8A8A] leading-snug">{hint}</p>}
+      {hint && <p className="text-[12px] font-semibold text-[#9A9A9A] leading-snug">{hint}</p>}
     </div>
   );
 }

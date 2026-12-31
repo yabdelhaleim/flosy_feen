@@ -4,50 +4,69 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { goalApi, getUser } from "@/lib/api";
+import { formatDateArabic, formatMoney } from "@/lib/formatters";
 import { getDomainMeta } from "@/lib/vanta";
-import GoalsSubNav from "@/components/GoalsSubNav";
+import {
+  AppBar,
+  ErrorState,
+  PrimaryButton,
+  ProgressBar,
+  RingGauge,
+  SecondaryButton,
+  Sheet,
+  Skeleton,
+  Toast,
+} from "@/components/ui";
+import { WaveDivider } from "@/components/vanta/WaveDivider";
 import {
   ArrowRight,
-  RefreshCw,
-  Trash2,
+  BarChart2,
   Check,
   Clock,
-  Snowflake,
-  BarChart2,
-  Wallet,
   Plus,
+  RefreshCw,
+  Split,
+  Trash2,
+  Wallet,
 } from "lucide-react";
 
+/**
+ * صفحة تفاصيل الهدف — أُعيد تصميمها وتوصيلها مباشرة من بطاقة كل هدف داخل "أهدافي"
+ * تشمل: إعادة توزيع المتأخر، تقسيم المهمة، الربط المالي والادخار، كاشف الأنماط، والحذف
+ */
 export default function GoalDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = params?.id as string;
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [goal, setGoal] = useState<any>(null);
   const [patterns, setPatterns] = useState<any>(null);
   const [financialSync, setFinancialSync] = useState<any>(null);
   const [savingInput, setSavingInput] = useState("");
   const [addingSavings, setAddingSavings] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [toast, setToast] = useState("");
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+    setTimeout(() => setToast(""), 3200);
   };
 
   const loadGoal = async () => {
+    if (!getUser()) {
+      router.push("/auth/login");
+      return;
+    }
+    setError(false);
     try {
-      if (!getUser()) {
-        router.push("/auth/login");
-        return;
-      }
       const res = await goalApi.getOne(id);
       setGoal(res.goal);
       setPatterns(res.patterns);
       setFinancialSync(res.financial_sync);
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -60,46 +79,45 @@ export default function GoalDetailPage() {
   const handleRebalance = async () => {
     try {
       const res = await goalApi.rebalance(id);
-      showToast(res.message);
+      showToast(res.message || "تم إعادة توزيع المهام المتأخرة");
       loadGoal();
     } catch (err: any) {
-      showToast(err?.message || "حدث خطأ");
+      showToast(err?.message || "تعذر إعادة التوزيع");
     }
   };
 
   const handleDelete = async () => {
-    if (!confirm("هل أنت متأكد من حذف هذا الهدف؟")) return;
     await goalApi.remove(id);
-    router.push("/goals");
+    router.push("/plan");
   };
 
   const handleComplete = async (taskId: number) => {
     try {
       const res = await goalApi.completeTask(taskId);
-      showToast(res.message);
+      showToast(res.message || "تم تسجيل المهمة");
       loadGoal();
     } catch (err: any) {
-      showToast(err?.message || "حدث خطأ");
+      showToast(err?.message || "حصل خطأ");
     }
   };
 
   const handlePostpone = async (taskId: number) => {
     try {
       const res = await goalApi.postponeTask(taskId);
-      showToast(res.message);
+      showToast(res.message || "اتأجلت لبكرة");
       loadGoal();
     } catch (err: any) {
-      showToast(err?.message || "حدث خطأ");
+      showToast(err?.message || "حصل خطأ");
     }
   };
 
   const handleSplit = async (taskId: number) => {
     try {
       const res = await goalApi.splitTask(taskId);
-      showToast(res.message);
+      showToast(res.message || "اتقسّمت المهمة لخطوات أصغر");
       loadGoal();
     } catch (err: any) {
-      showToast(err?.message || "حدث خطأ");
+      showToast(err?.message || "حصل خطأ");
     }
   };
 
@@ -111,10 +129,10 @@ export default function GoalDetailPage() {
     try {
       const res = await goalApi.addSavings(id, val);
       setSavingInput("");
-      showToast(res.message || "تمت إضافة المبلغ المدخر 💰");
+      showToast(res.message || "تم تسجيل المبلغ المدخر");
       loadGoal();
     } catch (err: any) {
-      showToast(err?.message || "حدث خطأ أثناء الحفظ");
+      showToast(err?.message || "تعذر الحفظ");
     } finally {
       setAddingSavings(false);
     }
@@ -122,19 +140,19 @@ export default function GoalDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#050505] text-white flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#2A2A2A] border-t-[#C4FF00] rounded-full animate-spin" />
+      <div className="min-h-screen bg-[#050505] p-4 space-y-3">
+        <Skeleton className="h-[56px]" />
+        <Skeleton className="h-[150px] rounded-[22px]" />
+        <Skeleton className="h-[220px] rounded-[22px]" />
       </div>
     );
   }
 
-  if (!goal) {
+  if (error || !goal) {
     return (
-      <div className="min-h-screen bg-[#050505] text-white p-6 text-center">
-        <p className="text-sm font-bold mb-4">الهدف غير موجود</p>
-        <Link href="/goals" className="text-[#C4FF00] text-xs font-bold">
-          العودة لأهدافي
-        </Link>
+      <div className="min-h-screen bg-[#050505] p-4 space-y-3">
+        <ErrorState message="الهدف مش موجود أو حصلت مشكلة في تحميله" onRetry={loadGoal} />
+        <SecondaryButton onClick={() => router.push("/plan")}>رجوع لأهدافي</SecondaryButton>
       </div>
     );
   }
@@ -144,185 +162,175 @@ export default function GoalDetailPage() {
   const pct = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white pb-28 px-4 pt-5 space-y-5 select-none">
-      {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#C4FF00] text-[#050505] px-4 py-2 rounded-full text-xs font-black shadow-[0_0_20px_rgba(196,255,0,0.4)]">
-          {toast}
-        </div>
-      )}
-
-      {/* الهيدر */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#050505] text-[#FFFFFF] pb-28">
+      <AppBar
+        title={goal.title}
+        subtitle={getDomainMeta(goal.domain).label}
+        action={
           <Link
-            href="/goals"
-            className="w-10 h-10 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex items-center justify-center text-white hover:border-[#C4FF00]"
+            href="/plan"
+            aria-label="رجوع لأهدافي"
+            className="w-[44px] h-[44px] rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF]"
           >
             <ArrowRight className="w-5 h-5" />
           </Link>
-          <div>
-            <p className="text-[10px] font-bold tracking-[0.2em] text-[#C4FF00] uppercase">
-              {getDomainMeta(goal.domain).icon} {getDomainMeta(goal.domain).label}
-            </p>
-            <h1 className="text-lg font-black text-white">{goal.title}</h1>
-          </div>
-        </div>
+        }
+      />
+      <Toast message={toast} />
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleRebalance}
-            className="p-2.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-[#C4FF00] hover:border-[#C4FF00]"
-            title="إعادة توزيع المتأخر"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-          <button
-            onClick={handleDelete}
-            className="p-2.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-rose-400 hover:border-rose-400"
-            title="حذف الهدف"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      <GoalsSubNav />
-
-      {/* ملخص التقدم */}
-      <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-        <div className="flex justify-between items-center">
-          <span className="text-xs font-bold text-[#9A9A9A]">نسبة الإنجاز</span>
-          <span className="text-xl font-black text-[#C4FF00] font-display">{pct}%</span>
-        </div>
-        <div className="w-full h-2.5 bg-[#0B0B0B] border border-[#242424] rounded-full overflow-hidden">
-          <div className="h-full bg-[#C4FF00] transition-all duration-500" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="flex justify-between text-[11px] font-bold text-[#9A9A9A] pt-1">
-          <span>الموعد النهائي: {goal.deadline}</span>
-          <span>
-            {completedCount} / {tasks.length} مهمة
-          </span>
-        </div>
-      </div>
-
-      {/* كارت الربط المالي (Financial-Goal Sync) إن وجد مبلغ مستهدف */}
-      {financialSync && (
-        <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-[#C4FF00] text-[#050505] flex items-center justify-center">
-                <Wallet className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-[#C4FF00] uppercase">FINANCIAL SYNC</p>
-                <h3 className="text-xs font-black text-white">الربط المالي بالهدف</h3>
-              </div>
+      <div className="px-4 pt-3 space-y-3.5">
+        {/* بطاقة التقدم والإجراءات السريعة */}
+        <section className="vanta-bento-tile bg-[#141414]">
+          <div className="bg-[#C4FF00] text-[#050505] p-4 flex items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <span className="text-[12px] font-bold text-[#050505]/70 block">التقدم الكلي</span>
+              <p className="text-[18px] font-bold">
+                {completedCount} من {tasks.length} مهمة
+              </p>
+              <p className="text-[12px] font-semibold text-[#050505]/75">
+                الموعد: {formatDateArabic(goal.deadline)}
+              </p>
             </div>
-            <span className="text-xs font-black text-[#C4FF00] font-display">
-              {financialSync.saved_amount.toLocaleString("en-US")} / {financialSync.target_amount.toLocaleString("en-US")} ج.م
+            <RingGauge value={pct} max={100} size={64} strokeWidth={6} color="#050505" label={`${pct}%`} />
+          </div>
+          <WaveDivider topColor="#C4FF00" bottomColor="#141414" height={18} parallax />
+          <div className="p-4 pt-1 space-y-3">
+            <ProgressBar percent={pct} color="#C4FF00" />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleRebalance}
+                className="min-h-[44px] px-3 rounded-full bg-[#1D1D1D] text-[#C4FF00] text-[13px] font-bold flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>إعادة توزيع المتأخر</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(true)}
+                className="min-h-[44px] px-3 rounded-full bg-[#1D1D1D] text-[#FF2357] text-[13px] font-bold flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>حذف الهدف</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* الربط المالي بالهدف (لو فيه مبلغ مستهدف) */}
+        {financialSync && (
+          <section className="vanta-tonal-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-[15px] font-bold text-[#FFFFFF]">
+                <Wallet className="w-4 h-4 text-[#C4FF00]" />
+                <span>مدخرات الهدف</span>
+              </span>
+              <bdi className="text-[14px] font-bold text-[#C4FF00] font-display">
+                {formatMoney(financialSync.saved_amount, 0)} / {formatMoney(financialSync.target_amount, 0)} ج.م
+              </bdi>
+            </div>
+            <p className="text-[14px] text-[#9A9A9A] leading-relaxed">{financialSync.advice}</p>
+            <form onSubmit={handleAddSavings} className="flex gap-2">
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={savingInput}
+                onChange={(e) => setSavingInput(e.target.value)}
+                placeholder="سجّل مبلغ ادّخرته (ج.م)"
+                className="clean-input flex-1 min-h-[46px] px-3 text-[15px]"
+              />
+              <button
+                type="submit"
+                disabled={addingSavings}
+                className="min-h-[46px] px-4 rounded-full bg-[#C4FF00] text-[#050505] text-[14px] font-bold flex items-center gap-1 shrink-0"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>{addingSavings ? "..." : "إضافة"}</span>
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* كاشف الأنماط */}
+        {patterns?.insight && (
+          <section className="vanta-tonal-card p-4 flex items-start gap-3">
+            <span className="w-9 h-9 rounded-[12px] bg-[#1D1D1D] text-[#C4FF00] flex items-center justify-center shrink-0">
+              <BarChart2 className="w-5 h-5" />
             </span>
-          </div>
+            <div className="space-y-0.5">
+              <span className="text-[12px] font-bold text-[#C4FF00] block">ملاحظة من التزامك</span>
+              <p className="text-[14px] text-[#FFFFFF] leading-relaxed">{patterns.insight}</p>
+            </div>
+          </section>
+        )}
 
-          <p className="text-xs text-[#E0E0E0] bg-[#0B0B0B] border border-[#242424] p-3 rounded-2xl leading-relaxed">
-            💡 {financialSync.advice}
-          </p>
-
-          <form onSubmit={handleAddSavings} className="flex gap-2">
-            <input
-              type="number"
-              min="1"
-              step="1"
-              value={savingInput}
-              onChange={(e) => setSavingInput(e.target.value)}
-              placeholder="سجل مبلغ وفرته للهدف (ج.م)"
-              className="clean-input flex-1 px-3 py-2 text-xs font-bold"
-            />
-            <button
-              type="submit"
-              disabled={addingSavings}
-              className="bg-[#C4FF00] text-[#050505] px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>{addingSavings ? "..." : "ادخار"}</span>
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* كارت كاشف الأنماط */}
-      {patterns?.insight && (
-        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#C4FF00]/15 border border-[#C4FF00]/30 flex items-center justify-center text-[#C4FF00] shrink-0">
-            <BarChart2 className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-[#C4FF00] uppercase">PATTERN DETECTOR</p>
-            <p className="text-xs text-white font-semibold mt-0.5 leading-snug">{patterns.insight}</p>
-          </div>
-        </div>
-      )}
-
-      {/* الخط الزمني التفاعلي */}
-      <div>
-        <h2 className="text-sm font-black mb-4">📅 الخط الزمني للمهام</h2>
-        <div className="relative border-r-2 border-[#2A2A2A] pr-5 space-y-4">
-          {tasks.map((task: any) => {
-            const isDone = task.status === "completed";
-            return (
-              <div key={task.id} className="relative">
+        {/* خط المهام */}
+        <section className="space-y-2.5">
+          <h2 className="text-[16px] font-bold text-[#FFFFFF] px-1">مهام الهدف</h2>
+          <div className="space-y-2">
+            {tasks.map((task: any) => {
+              const isDone = task.status === "completed";
+              return (
                 <div
-                  className={`absolute -right-[27px] top-3 w-3.5 h-3.5 rounded-full border-2 ${
-                    isDone ? "bg-[#C4FF00] border-[#C4FF00]" : "bg-[#050505] border-[#444444]"
-                  }`}
-                />
-                <div
-                  className={`bg-[#141414] border rounded-2xl p-3.5 ${
-                    isDone ? "border-[#C4FF00]/30 opacity-70" : "border-[#2A2A2A]"
-                  }`}
+                  key={task.id}
+                  className={`vanta-tonal-card p-3.5 space-y-2.5 ${isDone ? "opacity-55" : ""}`}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-bold text-[#9A9A9A] mb-1">
-                    <span>{task.scheduled_date}</span>
-                    <span className="text-[#C4FF00] font-display">{task.duration_minutes} دقيقة</span>
+                  <div className="flex items-center justify-between text-[12px] text-[#9A9A9A]">
+                    <span>{formatDateArabic(task.scheduled_date)}</span>
+                    <span className="text-[#C4FF00] font-semibold">
+                      {task.duration_minutes} دقيقة
+                    </span>
                   </div>
-                  <p className={`text-xs font-bold mb-2.5 ${isDone ? "line-through text-[#888888]" : "text-white"}`}>
+                  <p className={`text-[15px] font-semibold ${isDone ? "line-through text-[#9A9A9A]" : "text-[#FFFFFF]"}`}>
                     {task.title}
                   </p>
-
                   {!isDone && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button
+                        type="button"
                         onClick={() => handleComplete(task.id)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black flex items-center gap-1"
+                        className="min-h-[44px] px-4 rounded-full bg-[#C4FF00] text-[#050505] text-[13px] font-bold flex items-center gap-1"
                       >
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        <Check className="w-4 h-4 stroke-[2.5]" />
                         <span>تم</span>
                       </button>
-
                       <button
+                        type="button"
                         onClick={() => handlePostpone(task.id)}
-                        className="px-3 py-1.5 rounded-xl bg-[#1D1D1D] border border-[#2E2E2E] text-[#9A9A9A] hover:text-white text-[11px] font-bold flex items-center gap-1"
+                        className="min-h-[44px] px-3.5 rounded-full bg-[#1D1D1D] text-[#9A9A9A] text-[13px] font-semibold flex items-center gap-1"
                       >
-                        <Clock className="w-3.5 h-3.5" />
+                        <Clock className="w-4 h-4" />
                         <span>تأجيل</span>
                       </button>
-
-                      {task.postpone_count >= 3 && (
-                        <button
-                          onClick={() => handleSplit(task.id)}
-                          className="px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
-                        >
-                          <Snowflake className="w-3.5 h-3.5" />
-                          <span>تقسيم 3 خطوات</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSplit(task.id)}
+                        className="min-h-[44px] px-3.5 rounded-full bg-[#1D1D1D] text-[#FFFFFF] text-[13px] font-semibold flex items-center gap-1"
+                      >
+                        <Split className="w-4 h-4 text-[#C4FF00]" />
+                        <span>قسّمها</span>
+                      </button>
                     </div>
                   )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
+
+      <Sheet open={deleteOpen} onClose={() => setDeleteOpen(false)} title="حذف الهدف">
+        <p className="text-[15px] text-[#9A9A9A]">متأكد إنك عايز تحذف الهدف ده بكل مهامه؟</p>
+        <div className="space-y-2">
+          <PrimaryButton onClick={handleDelete} className="rounded-full bg-[#FF2357] text-[#FFFFFF]">
+            نعم، احذف الهدف
+          </PrimaryButton>
+          <SecondaryButton onClick={() => setDeleteOpen(false)} className="rounded-full">
+            إلغاء
+          </SecondaryButton>
+        </div>
+      </Sheet>
     </div>
   );
 }

@@ -7,7 +7,6 @@
   --border-subtle: #2A2A2A;
   --border-strong: #3A3A3A;
   --volt: #C4FF00;
-  --volt-hover: #D4FF33;
   --text-primary: #FFFFFF;
   --text-muted: #9A9A9A;
 }
@@ -15,93 +14,141 @@
 body {
   background-color: #050505;
   color: #FFFFFF;
-  font-family: 'Cairo', 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
+  font-size: 16px;
 }
 
 .font-display {
-  font-family: 'Cairo', 'Space Grotesk', sans-serif;
+  font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
-/* كارت أساسي واضح ومرتفع عن الخلفية */
-.fintech-clean-card {
+/* سطح ناعم بدون حدود قاسية — يعتمد على فرق الدرجة اللونية والإضاءة العلوية الخفيفة */
+.vanta-tonal-card {
+  background: #141414;
+  border-radius: 24px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 16px 40px -24px rgba(0, 0, 0, 0.9);
+}
+
+/* بطاقة البطل بالفسفوري الصافي — تباين تحريري جريء بدون إطارات نيون قديمة */
+.vanta-volt-hero {
+  background: #C4FF00;
+  color: #050505;
+  border-radius: 28px;
+  box-shadow: 0 20px 50px -24px rgba(196, 255, 0, 0.35);
+  position: relative;
+  overflow: hidden;
+}
+
+/* توافق مع الشاشات الأخرى لحين تحديثها تباعاً */
+.vanta-hero-card {
   background: #141414;
   border: 1px solid #2A2A2A;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  border-radius: 1.35rem;
-}
-
-/* كارت مميز بلمسة نيون */
-.hero-balance-card {
-  background: linear-gradient(145deg, #181818 0%, #111111 100%);
-  border: 1px solid #333333;
-  border-radius: 1.5rem;
-  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.75);
+  border-radius: 24px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   position: relative;
   overflow: hidden;
 }
 
-/* كارت هيرو ذكي بإضاءة خلفية هادئة وموحدة مع هوية Obsidian & Volt */
-.vanta-hero-card {
-  background:
-    radial-gradient(120% 90% at 100% 0%, rgba(196, 255, 0, 0.11) 0%, rgba(196, 255, 0, 0) 58%),
-    linear-gradient(160deg, #161616 0%, #0E0E0E 100%);
-  border: 1px solid rgba(196, 255, 0, 0.24);
-  border-radius: 16px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  position: relative;
-  overflow: hidden;
-}
-
-/* كارت سطحي مرتفع بتدرج ناعم */
 .vanta-surface-card {
-  background: linear-gradient(180deg, #151515 0%, #111111 100%);
-  border: 1px solid #262626;
-  border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  background: #141414;
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-/* خلفية شبكية خفيفة لبطاقات التحليلات */
-.vanta-dot-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-  background-size: 16px 16px;
+/* شريط عائم زجاجي ناعم */
+.vanta-glass-dock {
+  background: rgba(20, 20, 20, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* زر الإجراء الأساسي النيون — نص أسود داكن واضح 100% */
-.btn-primary-orange {
-  background-color: #C4FF00;
-  color: #050505;
-  font-weight: 900;
-  border-radius: 1rem;
-  transition: all 0.2s ease;
-  box-shadow: 0 6px 22px -4px rgba(196, 255, 0, 0.35);
-}
-.btn-primary-orange:hover {
-  background-color: #D4FF33;
-  transform: translateY(-1px);
-  box-shadow: 0 8px 26px -4px rgba(196, 255, 0, 0.5);
-}
-.btn-primary-orange:active {
-  transform: translateY(1px);
+.vanta-nav-glass {
+  background: rgba(5, 5, 5, 0.9);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
-/* حقول إدخال واضحة جداً */
+/* بطاقة تفاعلية صغيرة بلمسة زنبركية ناعمة */
+.vanta-bento-tile {
+  border-radius: 22px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 28px -18px rgba(0, 0, 0, 0.95);
+}
+.vanta-bento-tile:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .vanta-bento-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 34px -18px rgba(196, 255, 0, 0.16);
+  }
+}
+
+/* حركة الموجة الأفقية السلسة (seamless 200% track) */
+@keyframes waveDrift {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes waveDriftReverse {
+  0% { transform: translateX(-50%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.25); }
+}
+
+.vanta-wave-track {
+  width: 200%;
+  animation: waveDrift 9s linear infinite;
+  will-change: transform;
+}
+
+.vanta-wave-track-slow {
+  width: 200%;
+  animation: waveDriftReverse 13s linear infinite;
+  will-change: transform;
+}
+
+.vanta-pulse-dot {
+  animation: livePulse 2.2s ease-in-out infinite;
+}
+
+/* حقول إدخال نظيفة */
 .clean-input {
-  background: #0B0B0B;
-  border: 1.5px solid #2E2E2E;
-  border-radius: 1rem;
-  transition: all 0.2s ease;
+  background: #050505;
+  border: 1.5px solid #2A2A2A;
+  border-radius: 16px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   color: #FFFFFF;
 }
 .clean-input::placeholder {
-  color: #777777;
+  color: #666666;
 }
 .clean-input:focus {
   outline: none;
   border-color: #C4FF00;
-  box-shadow: 0 0 0 3px rgba(196, 255, 0, 0.15);
+  box-shadow: 0 0 0 3px rgba(196, 255, 0, 0.14);
+}
+
+/* زر توافقي للشاشات القديمة */
+.btn-primary-orange {
+  background-color: #C4FF00;
+  color: #050505;
+  font-weight: 700;
+  border-radius: 999px;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.btn-primary-orange:active {
+  transform: scale(0.985);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -113,26 +160,35 @@ body {
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: scale(0.96); }
+  from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
 }
 
 @keyframes riseIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .animate-fadeIn {
-  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-rise {
-  animation: riseIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: riseIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+.stagger-1 { animation-delay: 0ms; }
+.stagger-2 { animation-delay: 60ms; }
+.stagger-3 { animation-delay: 120ms; }
+.stagger-4 { animation-delay: 180ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
-  .animate-rise {
+  .animate-rise,
+  .vanta-wave-track,
+  .vanta-wave-track-slow,
+  .vanta-pulse-dot {
     animation: none !important;
+    animation-delay: 0ms !important;
   }
 }

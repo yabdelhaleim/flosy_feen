@@ -1,12 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import BottomNav from "@/components/BottomNav";
+import AssistantFab from "@/components/AssistantFab";
+import OnboardingSlider from "@/components/OnboardingSlider";
 import PhoneMockupWrapper from "@/components/PhoneMockupWrapper";
 import AppUpdateBanner from "@/components/AppUpdateBanner";
+import ReminderEngine from "@/components/vanta/ReminderEngine";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VANTA — تحكم في فلوسك وأهدافك",
-  description: "تطبيق ذكي لإدارة المصروفات والأقساط وتحقيق الأهداف اليومية بتصميم عصري",
+  title: "VANTA — نمو قناتك وخطتك اليومية",
+  description: "تطبيق لصانع المحتوى: تعرف تنشر إيه، تفهم أداء قناتك، تمشي على خطة، وتضبط فلوسك بسهولة",
   manifest: "/manifest.json",
   icons: {
     icon: "/icons/vanta-192.png?v=vanta",
@@ -23,8 +26,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#050505",
 };
 
@@ -39,7 +40,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Cairo:wght@600;700;800&display=swap"
           rel="stylesheet"
         />
         <link rel="manifest" href="/manifest.json" />
@@ -52,7 +53,7 @@ export default function RootLayout({
                 window.addEventListener('load', function() {
                   navigator.serviceWorker.register('/sw.js').then(
                     function(registration) {
-                      console.log('Flosy Fein ServiceWorker ready: ', registration.scope);
+                      console.log('VANTA ServiceWorker ready: ', registration.scope);
                     },
                     function(err) {
                       console.log('ServiceWorker error: ', err);
@@ -64,11 +65,14 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen bg-[#050505] text-white antialiased" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#050505] text-[#FFFFFF] antialiased" suppressHydrationWarning>
         <PhoneMockupWrapper>
           <AppUpdateBanner />
+          <ReminderEngine />
           {children}
+          <AssistantFab />
           <BottomNav />
+          <OnboardingSlider />
         </PhoneMockupWrapper>
       </body>
     </html>

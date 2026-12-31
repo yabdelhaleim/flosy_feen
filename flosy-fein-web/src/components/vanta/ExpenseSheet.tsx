@@ -22,13 +22,15 @@ export function ExpenseSheet({
   onClose,
   onSaved,
   initialExpense,
+  initialMode = "write",
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
   initialExpense?: any | null;
+  initialMode?: "write" | "voice";
 }) {
-  const [mode, setMode] = useState<"write" | "voice">("write");
+  const [mode, setMode] = useState<"write" | "voice">(initialMode);
   const [amount, setAmount] = useState("");
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("food");
@@ -41,7 +43,7 @@ export function ExpenseSheet({
 
   useEffect(() => {
     if (!open) return;
-    setMode("write"); // دائماً يفتح على الكتابة أولاً
+    setMode(initialExpense ? "write" : initialMode);
     setErrors({});
     setVoiceHint("");
     if (initialExpense) {
@@ -55,7 +57,7 @@ export function ExpenseSheet({
       setCategory("food");
       setDate(toLocalDateString());
     }
-  }, [open, initialExpense]);
+  }, [open, initialExpense, initialMode]);
 
   const handleAmountChange = (val: string) => {
     if (val === "") {
@@ -99,7 +101,7 @@ export function ExpenseSheet({
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setVoiceHint("المتصفح لا يدعم التسجيل الصوتي مباشرة.");
+      setVoiceHint("المتصفح مش بيدعم التسجيل الصوتي — اكتب المصروف يدوياً.");
       return;
     }
     const recognition = new SpeechRecognition();
@@ -111,7 +113,7 @@ export function ExpenseSheet({
     };
     recognition.onerror = () => {
       setIsRecording(false);
-      setVoiceHint("تعذر التقاط الصوت، اكتب المصروف يدوياً.");
+      setVoiceHint("ما سمعتش الصوت كويس — جرّب تاني أو اكتب المصروف.");
     };
     recognition.onend = () => setIsRecording(false);
     recognition.start();
@@ -160,7 +162,7 @@ export function ExpenseSheet({
       }
       onClose();
     } catch (err: any) {
-      setErrors({ amount: err?.message || "تعذر حفظ المصروف" });
+      setErrors({ amount: err?.message || "تعذر حفظ المصروف — جرّب تاني" });
     } finally {
       setSaving(false);
     }
@@ -180,25 +182,25 @@ export function ExpenseSheet({
       )}
 
       {mode === "voice" ? (
-        <div className="py-4 text-center space-y-3">
+        <div className="py-5 text-center space-y-4">
           <button
             type="button"
             onClick={startVoice}
-            aria-label="تسجيل صوتي"
-            className={`w-16 h-16 rounded-[999px] mx-auto flex items-center justify-center ${
+            aria-label={isRecording ? "إيقاف التسجيل" : "ابدأ التسجيل الصوتي"}
+            className={`w-[72px] h-[72px] rounded-[999px] mx-auto flex items-center justify-center transition-colors ${
               isRecording ? "bg-[#FF2357] text-[#FFFFFF]" : "bg-[#C4FF00] text-[#050505]"
             }`}
           >
-            {isRecording ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+            {isRecording ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
           </button>
-          <p className="text-[13px] text-[#9A9A9A]">
+          <p className="text-[16px] text-[#9A9A9A] leading-relaxed">
             {isRecording ? "جاري الاستماع..." : "اضغط وقول مثلاً: صرفت 85 جنيه كافيه"}
           </p>
-          {voiceHint && <p className="text-[12px] font-semibold text-[#C4FF00]">{voiceHint}</p>}
+          {voiceHint && <p className="text-[13px] font-semibold text-[#C4FF00]">{voiceHint}</p>}
         </div>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-3">
-          {voiceHint && <p className="text-[12px] font-semibold text-[#C4FF00]">{voiceHint}</p>}
+          {voiceHint && <p className="text-[13px] font-semibold text-[#C4FF00]">{voiceHint}</p>}
 
           <FormField label="المبلغ (ج.م)" error={errors.amount}>
             <input
@@ -221,7 +223,7 @@ export function ExpenseSheet({
                 setErrors((p) => ({ ...p, title: undefined }));
               }}
               placeholder="مثال: كافيه، تاكسي، سوبر ماركت"
-              className="w-full h-[48px] px-3 bg-transparent text-[14px] text-[#FFFFFF] outline-none"
+              className="w-full h-[48px] px-3 bg-transparent text-[16px] text-[#FFFFFF] outline-none"
             />
           </FormField>
 
@@ -229,7 +231,7 @@ export function ExpenseSheet({
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full h-[48px] px-3 bg-[#141414] text-[14px] text-[#FFFFFF] rounded-[8px] outline-none"
+              className="w-full h-[48px] px-3 bg-[#141414] text-[16px] text-[#FFFFFF] rounded-[8px] outline-none"
             >
               {EXPENSE_CATEGORIES.map((c) => (
                 <option key={c.id} value={c.id}>
