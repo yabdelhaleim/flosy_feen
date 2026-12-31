@@ -27,7 +27,10 @@ import {
   SectionHeader,
   Toast,
 } from "@/components/ui";
-import { IntelligenceOverview } from "@/components/vanta/intelligence/IntelligenceOverview";
+import {
+  IntelligenceOverview,
+  type IntelPlatform,
+} from "@/components/vanta/intelligence/IntelligenceOverview";
 import { RecommendationsLedger } from "@/components/vanta/intelligence/RecommendationsLedger";
 import { StrategyBriefCard } from "@/components/vanta/intelligence/StrategyBriefCard";
 import {
@@ -78,12 +81,13 @@ function StudioHubContent() {
 
   // 3. مركز ذكاء القناة (Phases 6–10)
   const [loadingIntel, setLoadingIntel] = useState(true);
+  const [selectedIntelPlatform, setSelectedIntelPlatform] = useState<IntelPlatform>("all");
   const [oauthStatus, setOauthStatus] = useState<any>(null);
-  const [crossPlatformProfile, setCrossPlatformProfile] = useState<any>(null);
+  const [mpStatus, setMpStatus] = useState<any>(null);
   const [brandFit, setBrandFit] = useState<any>(null);
   const [predictions, setPredictions] = useState<any>(null);
   const [activeAds, setActiveAds] = useState<any>(null);
-  const [syncingYouTube, setSyncingYouTube] = useState(false);
+  const [syncingPlatform, setSyncingPlatform] = useState<string | null>(null);
 
   // 4. فاحص القنوات
   const [channelInput, setChannelInput] = useState("");
@@ -124,18 +128,19 @@ function StudioHubContent() {
     setDomainFilter(domParam || null);
   }, [searchParams]);
 
-  const loadIntelligence = useCallback(async () => {
+  const loadIntelligence = useCallback(async (platformForPred: IntelPlatform = "all") => {
     setLoadingIntel(true);
+    const predPlat = platformForPred === "all" ? "youtube" : platformForPred;
     try {
       const [yt, mp, bf, pr, ads] = await Promise.all([
         youtubeOAuthApi.getStatus().catch(() => null),
         multiPlatformApi.getStatus().catch(() => null),
         brandFitApi.evaluate().catch(() => null),
-        predictiveApi.get("youtube").catch(() => null),
+        predictiveApi.get(predPlat).catch(() => null),
         activeAdsApi.list().catch(() => null),
       ]);
       setOauthStatus(yt);
-      setCrossPlatformProfile(mp?.profile || null);
+      setMpStatus(mp);
       setBrandFit(bf);
       setPredictions(pr);
       setActiveAds(ads);
@@ -175,16 +180,36 @@ function StudioHubContent() {
     loadRecs(status);
   };
 
-  const handleSyncYouTube = async (connectionId?: number) => {
-    setSyncingYouTube(true);
+  const handleSelectIntelPlatform = async (plat: IntelPlatform) => {
+    setSelectedIntelPlatform(plat);
+    const predPlat = plat === "all" ? "youtube" : plat;
+    const pr = await predictiveApi.get(predPlat).catch(() => null);
+    if (pr) setPredictions(pr);
+  };
+
+  const handleSyncPlatform = async (
+    platform: "youtube" | "instagram" | "facebook" | "tiktok",
+    connectionId?: number
+  ) => {
+    setSyncingPlatform(platform);
     try {
-      const res = await youtubeOAuthApi.syncNow(connectionId);
-      showToast(res?.message || "تم تحديث تحليلات يوتيوب بنجاح");
-      await loadIntelligence();
+      if (platform === "youtube") {
+        const res = await youtubeOAuthApi.syncNow(connectionId);
+        showToast(res?.message || "تم تحديث تحليلات يوتيوب بنجاح");
+      } else {
+        const res = await multiPlatformApi.syncNow(platform, connectionId);
+        const count = res?.data?.items_synced;
+        showToast(
+          count !== undefined
+            ? `تم سحب وتحديث ${count} منشور من ${platform}`
+            : res?.message || "تم تحديث البيانات بنجاح"
+        );
+      }
+      await loadIntelligence(selectedIntelPlatform);
     } catch (err: any) {
       showToast(err?.message || "تعذر تحديث التحليلات حالياً");
     } finally {
-      setSyncingYouTube(false);
+      setSyncingPlatform(null);
     }
   };
 
@@ -475,13 +500,15 @@ function StudioHubContent() {
         {isIntelView && (
           <IntelligenceOverview
             loading={loadingIntel}
+            selectedPlatform={selectedIntelPlatform}
+            onSelectPlatform={handleSelectIntelPlatform}
             oauthStatus={oauthStatus}
-            crossPlatformProfile={crossPlatformProfile}
+            mpStatus={mpStatus}
             brandFit={brandFit}
             predictions={predictions}
             activeAds={activeAds}
-            syncingYouTube={syncingYouTube}
-            onSyncYouTube={handleSyncYouTube}
+            syncingPlatform={syncingPlatform}
+            onSyncPlatform={handleSyncPlatform}
           />
         )}
 

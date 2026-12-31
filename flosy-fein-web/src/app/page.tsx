@@ -281,6 +281,38 @@ export default function TodayPage() {
               </Card>
             )}
 
+            {/* اختصار واضح: النمو ومنصاتك + مراجعتي */}
+            <Card className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[14px] font-bold text-[#FFFFFF]">قنواتك والنمو</p>
+                  <p className="text-[11px] font-semibold text-[#9A9A9A]">
+                    تحليلات يوتيوب وفيسبوك وإنستجرام · خطط المحتوى
+                  </p>
+                </div>
+                <Link
+                  href="/review"
+                  className="text-[11px] font-bold text-[#9A9A9A] hover:text-[#FFFFFF] shrink-0"
+                >
+                  مراجعتي ←
+                </Link>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  href="/goals/studio?tab=intelligence"
+                  className="min-h-[40px] px-3 rounded-[10px] bg-[#C4FF00]/12 border border-[#C4FF00]/35 text-[12px] font-bold text-[#C4FF00] flex items-center justify-center"
+                >
+                  تحليلات المنصات
+                </Link>
+                <Link
+                  href="/goals/copilot"
+                  className="min-h-[40px] px-3 rounded-[10px] bg-[#191919] border border-[#2E2E2E] text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center"
+                >
+                  مدير النمو والأفكار
+                </Link>
+              </div>
+            </Card>
+
             {/* مدخل المساعد الشخصي */}
             <Link href="/assistant" className="block">
               <Card className="flex items-center justify-between gap-3 hover:border-[#C4FF00]">

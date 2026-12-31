@@ -26,22 +26,22 @@ export default function GrowthWorkspaceNav({
 
   const items = [
     {
-      href: "/goals/copilot",
-      label: "مدير النمو",
-      icon: Bot,
-      active: isCopilot,
-    },
-    {
       href: "/goals/studio?tab=intelligence",
-      label: "ذكاء القناة",
+      label: "تحليلات المنصات",
       icon: BrainCircuit,
       active: isIntelligence,
     },
     {
       href: studioHref,
-      label: "الاستوديو",
+      label: "الأفكار والأدوات",
       icon: Sparkles,
       active: isStudioMain,
+    },
+    {
+      href: "/goals/copilot",
+      label: "مدير النمو",
+      icon: Bot,
+      active: isCopilot,
     },
   ];
 

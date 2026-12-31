@@ -2,13 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart2, Calendar, Home, Target, User } from "lucide-react";
+import { Calendar, Target, TrendingUp, User, Wallet } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "النهاردة", icon: Calendar, exact: true },
-  { href: "/money", label: "الفلوس", icon: Home, exact: false },
-  { href: "/plan", label: "خطتي", icon: Target, matchPrefixes: ["/plan", "/goals"] },
-  { href: "/review", label: "مراجعتي", icon: BarChart2, exact: false },
+  { href: "/money", label: "الفلوس", icon: Wallet, matchPrefixes: ["/money", "/expenses", "/installments"] },
+  {
+    href: "/goals/studio?tab=intelligence",
+    label: "النمو",
+    icon: TrendingUp,
+    matchPrefixes: ["/goals/studio", "/goals/copilot"],
+  },
+  {
+    href: "/plan",
+    label: "خطتي",
+    icon: Target,
+    matchPrefixes: ["/plan", "/review"],
+    excludePrefixes: ["/goals/studio", "/goals/copilot"],
+  },
   { href: "/account", label: "حسابي", icon: User, matchPrefixes: ["/account", "/terms", "/privacy"] },
 ];
 
@@ -28,11 +39,14 @@ export default function BottomNav() {
       <div className="grid grid-cols-5 h-[60px] items-center">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = item.exact
-            ? pathname === item.href
-            : item.matchPrefixes
-              ? item.matchPrefixes.some((p) => pathname?.startsWith(p))
-              : pathname?.startsWith(item.href);
+          const excluded = item.excludePrefixes?.some((p) => pathname?.startsWith(p));
+          const active = !excluded && (
+            item.exact
+              ? pathname === item.href
+              : item.matchPrefixes
+                ? item.matchPrefixes.some((p) => pathname?.startsWith(p))
+                : pathname?.startsWith(item.href)
+          );
 
           return (
             <Link

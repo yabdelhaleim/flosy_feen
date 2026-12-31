@@ -310,9 +310,20 @@ export default function PlanPage() {
       <AppBar
         title="خطتي"
         action={
-          <Link href="/assistant" className="min-h-[44px] flex items-center text-[13px] font-semibold text-[#C4FF00]">
-            اسأل المساعد
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/review"
+              className="min-h-[36px] px-2.5 rounded-[8px] border border-[#2A2A2A] text-[12px] font-semibold text-[#FFFFFF] flex items-center"
+            >
+              مراجعتي
+            </Link>
+            <Link
+              href="/assistant"
+              className="min-h-[36px] flex items-center text-[12px] font-bold text-[#C4FF00]"
+            >
+              المساعد
+            </Link>
+          </div>
         }
       />
 

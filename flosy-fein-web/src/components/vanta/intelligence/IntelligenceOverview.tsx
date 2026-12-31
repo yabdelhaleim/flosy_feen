@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { formatNumber } from "@/lib/formatters";
+import { formatDateArabic, formatNumber } from "@/lib/formatters";
 import {
   Badge,
   BarRow,
@@ -19,13 +19,17 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
+  Eye,
   Filter,
   Globe,
+  Heart,
   Info,
   Layers,
   Link2,
   Lock,
   Megaphone,
+  MessageCircle,
   PlaySquare,
   RefreshCw,
   ShieldCheck,
@@ -33,10 +37,13 @@ import {
   Unlock,
 } from "lucide-react";
 
+export type IntelPlatform = "all" | "youtube" | "facebook" | "instagram" | "tiktok";
+
 const PLATFORM_LABELS: Record<string, string> = {
+  all: "كل المنصات",
   youtube: "يوتيوب",
-  instagram: "إنستجرام",
   facebook: "فيسبوك",
+  instagram: "إنستجرام",
   tiktok: "تيك توك",
 };
 
@@ -54,34 +61,39 @@ const GATE_META: {
 }[] = [
   { key: "best_time", title: "أفضل وقت نشر", desc: "مقارنة نوافذ اليوم والساعة" },
   { key: "topic", title: "المواضيع المتفوقة", desc: "أي مواضيع ترفع الأداء" },
-  { key: "format", title: "الصيغة الأنجح", desc: "شورتس مقابل طويل بدقة" },
+  { key: "format", title: "الصيغة الأنجح", desc: "المقارنة بين الصيغ بدقة" },
   { key: "outcome", title: "نطاق الأداء المتوقع", desc: "مدى Z-Log المتوقع بعد 7 أيام" },
 ];
 
 export function IntelligenceOverview({
   loading,
+  selectedPlatform,
+  onSelectPlatform,
   oauthStatus,
-  crossPlatformProfile,
+  mpStatus,
   brandFit,
   predictions,
   activeAds,
-  syncingYouTube,
-  onSyncYouTube,
+  syncingPlatform,
+  onSyncPlatform,
 }: {
   loading: boolean;
+  selectedPlatform: IntelPlatform;
+  onSelectPlatform: (plat: IntelPlatform) => void;
   oauthStatus: any;
-  crossPlatformProfile: any;
+  mpStatus: any;
   brandFit: any;
   predictions: any;
   activeAds: any;
-  syncingYouTube: boolean;
-  onSyncYouTube: (connectionId?: number) => void;
+  syncingPlatform: string | null;
+  onSyncPlatform: (platform: "youtube" | "instagram" | "facebook" | "tiktok", connId?: number) => void;
 }) {
   const [showAllVerticals, setShowAllVerticals] = useState(false);
 
   if (loading) {
     return (
       <div className="space-y-3">
+        <Skeleton className="h-[44px] w-full" />
         <Skeleton className="h-[164px] w-full" />
         <Skeleton className="h-[140px] w-full" />
         <Skeleton className="h-[190px] w-full" />
@@ -93,8 +105,15 @@ export function IntelligenceOverview({
     (c: any) => c.auth_mode === "oauth" && c.status === "active"
   );
   const ytSummary = oauthStatus?.analytics_summary;
+  const ytContentSummary = oauthStatus?.content_summary;
+
+  const mpConns = mpStatus?.connections || [];
+  const mpFlags = mpStatus?.flags || {};
+  const mpSummaries = mpStatus?.platform_summaries || {};
+  const crossPlatformProfile = mpStatus?.profile;
   const buckets = crossPlatformProfile?.buckets || [];
   const transfers = crossPlatformProfile?.exploratory_topic_transfers || [];
+
   const funnel = predictions?.funnel_attribution;
   const gates = predictions?.gates || {};
   const verticals = brandFit?.verticals || [];
@@ -105,98 +124,323 @@ export function IntelligenceOverview({
   };
   const adCampaigns = activeAds?.eligible_campaigns || [];
 
+  const platformChoices: IntelPlatform[] = [
+    "all",
+    "youtube",
+    "facebook",
+    "instagram",
+    ...(mpFlags?.tiktok ? (["tiktok"] as IntelPlatform[]) : []),
+  ];
+
+  const socialPlatformsToShow: ("facebook" | "instagram" | "tiktok")[] =
+    selectedPlatform === "all"
+      ? (["facebook", "instagram", ...(mpFlags?.tiktok ? ["tiktok"] : [])] as (
+          | "facebook"
+          | "instagram"
+          | "tiktok"
+        )[])
+      : selectedPlatform === "facebook" || selectedPlatform === "instagram" || selectedPlatform === "tiktok"
+        ? [selectedPlatform]
+        : [];
+
+  const activeConnectedPlatforms = [
+    activeYtConn ? "youtube" : null,
+    ...mpConns.filter((c: any) => c.status === "active").map((c: any) => c.platform),
+  ].filter(Boolean);
+
   return (
     <div className="space-y-4">
-      {/* 1. بطاقة الهيرو: تحليلات يوتيوب الرسمية OAuth 2.0 */}
-      <section className="vanta-hero-card p-4 space-y-3.5 animate-rise">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-[11px] bg-[#FF2357]/15 border border-[#FF2357]/30 text-[#FF4D73] flex items-center justify-center shrink-0">
-              <PlaySquare className="w-5 h-5" />
+      {/* شريط إرشادي مختصر + مبدل المنصة */}
+      <div className="rounded-[12px] bg-[#101010] border border-[#242424] px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold text-[#BDBDBD] leading-relaxed">
+          اختر المنصة لمراجعة أرقامها وتحديث بياناتها، أو اعرض مقارنة الكل.
+        </p>
+        <Badge tone={activeConnectedPlatforms.length > 0 ? "emerald" : "neutral"}>
+          {activeConnectedPlatforms.length} مربوطة
+        </Badge>
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {platformChoices.map((plat) => {
+          const active = selectedPlatform === plat;
+          const isConnected =
+            plat === "all"
+              ? activeConnectedPlatforms.length > 0
+              : plat === "youtube"
+                ? Boolean(activeYtConn)
+                : mpConns.some((c: any) => c.platform === plat && c.status === "active");
+
+          return (
+            <button
+              key={plat}
+              type="button"
+              onClick={() => onSelectPlatform(plat)}
+              className={`min-h-[36px] px-3 rounded-[999px] text-[12px] font-bold border shrink-0 flex items-center gap-1.5 transition-colors ${
+                active
+                  ? "bg-[#C4FF00] border-[#C4FF00] text-[#050505]"
+                  : "bg-[#111111] border-[#262626] text-[#9A9A9A] hover:text-[#FFFFFF]"
+              }`}
+            >
+              <span>{PLATFORM_LABELS[plat]}</span>
+              {plat !== "all" && isConnected && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    active ? "bg-[#050505]" : "bg-[#00BB7F]"
+                  }`}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1. بطاقة يوتيوب الرسمية OAuth 2.0 */}
+      {(selectedPlatform === "all" || selectedPlatform === "youtube") && (
+        <section className="vanta-hero-card p-4 space-y-3.5 animate-rise">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-[11px] bg-[#FF2357]/15 border border-[#FF2357]/30 text-[#FF4D73] flex items-center justify-center shrink-0">
+                <PlaySquare className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-bold text-[#FFFFFF] leading-tight">يوتيوب (OAuth)</h2>
+                <p className="text-[11px] font-semibold text-[#9A9A9A] truncate mt-0.5">
+                  {activeYtConn
+                    ? activeYtConn.account_name ||
+                      activeYtConn.account_handle ||
+                      activeYtConn.external_account_id
+                    : "Impressions · CTR · متوسط وقت المشاهدة"}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-bold text-[#FFFFFF] leading-tight">
-                تحليلات يوتيوب الرسمية
-              </h2>
-              <p className="text-[11px] font-semibold text-[#9A9A9A] truncate mt-0.5">
+
+            {activeYtConn ? (
+              <button
+                type="button"
+                onClick={() => onSyncPlatform("youtube", activeYtConn.id)}
+                disabled={syncingPlatform === "youtube"}
+                className="h-[34px] px-3 rounded-[10px] bg-[#1A1A1A] border border-[#2F2F2F] hover:border-[#C4FF00]/60 text-[11px] font-bold text-[#C4FF00] flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${syncingPlatform === "youtube" ? "animate-spin" : ""}`}
+                />
+                <span>{syncingPlatform === "youtube" ? "جاري..." : "تحديث"}</span>
+              </button>
+            ) : (
+              <Link
+                href="/account"
+                className="h-[34px] px-3 rounded-[10px] bg-[#C4FF00] text-[#050505] text-[11px] font-black flex items-center gap-1 shrink-0"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>اربط الآن</span>
+              </Link>
+            )}
+          </div>
+
+          {activeYtConn && ytSummary?.videos_count > 0 ? (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                <MetricTile
+                  label="الظهور"
+                  value={formatNumber(ytSummary.total_impressions || 0)}
+                  sublabel="Impressions"
+                />
+                <MetricTile
+                  label="نسبة النقر"
+                  value={ytSummary.avg_ctr !== null ? `${ytSummary.avg_ctr}%` : "—"}
+                  sublabel="CTR"
+                  accent
+                />
+                <MetricTile
+                  label="متوسط المشاهدة"
+                  value={ytSummary.avg_watch_sec !== null ? `${ytSummary.avg_watch_sec}ث` : "—"}
+                  sublabel="AVD"
+                />
+              </div>
+
+              {ytContentSummary?.recent_items?.length > 0 && selectedPlatform === "youtube" && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[11px] font-bold text-[#9A9A9A] block">
+                    أحدث الفيديوهات المسحوبة ({ytContentSummary.items_count})
+                  </span>
+                  {ytContentSummary.recent_items.slice(0, 3).map((item: any) => (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] hover:border-[#C4FF00]/50 px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                    >
+                      <span className="font-semibold text-[#FFFFFF] truncate flex-1">{item.title}</span>
+                      <span className="font-display text-[11px] font-bold text-[#C4FF00] shrink-0 flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        <bdi>{item.views !== null ? formatNumber(item.views) : "—"}</bdi>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#9A9A9A] pt-0.5">
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#34D399]" />
+                  <span>
+                    موثق · <bdi className="text-[#FFFFFF]">{ytSummary.videos_count}</bdi> فيديو
+                  </span>
+                </span>
+                <Link href="/account" className="text-[#C4FF00] hover:underline">
+                  إدارة الربط
+                </Link>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-[12px] bg-[#0B0B0B]/90 border border-[#242424] p-3">
+              <p className="text-[12px] font-semibold text-[#BDBDBD] leading-relaxed">
                 {activeYtConn
-                  ? activeYtConn.account_name || activeYtConn.account_handle || activeYtConn.external_account_id
-                  : "بيانات Impressions وCTR ومتوسط المشاهدة"}
+                  ? "قناتك مربوطة بنجاح. اضغط «تحديث» لسحب أول دفعة من بيانات الظهور والـ CTR ومتوسط المشاهدة."
+                  : "اربط قناتك من «حسابي» لفتح تحليلات CTR والظهور ومعايرة القمع بدقة."}
               </p>
             </div>
-          </div>
-
-          {activeYtConn ? (
-            <button
-              type="button"
-              onClick={() => onSyncYouTube(activeYtConn.id)}
-              disabled={syncingYouTube}
-              className="h-[34px] px-3 rounded-[10px] bg-[#1A1A1A] border border-[#2F2F2F] hover:border-[#C4FF00]/60 text-[11px] font-bold text-[#C4FF00] flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingYouTube ? "animate-spin" : ""}`} />
-              <span>{syncingYouTube ? "جاري..." : "تحديث"}</span>
-            </button>
-          ) : (
-            <Link
-              href="/account"
-              className="h-[34px] px-3 rounded-[10px] bg-[#C4FF00] text-[#050505] text-[11px] font-black flex items-center gap-1 shrink-0"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>اربط الآن</span>
-            </Link>
           )}
-        </div>
+        </section>
+      )}
 
-        {activeYtConn && ytSummary?.videos_count > 0 ? (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              <MetricTile
-                label="الظهور"
-                value={formatNumber(ytSummary.total_impressions || 0)}
-                sublabel="Impressions"
-              />
-              <MetricTile
-                label="نسبة النقر"
-                value={ytSummary.avg_ctr !== null ? `${ytSummary.avg_ctr}%` : "—"}
-                sublabel="متوسط CTR"
-                accent
-              />
-              <MetricTile
-                label="متوسط المشاهدة"
-                value={ytSummary.avg_watch_sec !== null ? `${ytSummary.avg_watch_sec}ث` : "—"}
-                sublabel="AVD"
-              />
+      {/* 2. بطاقات تحليلات باقي المنصات (فيسبوك · إنستجرام · تيك توك) */}
+      {socialPlatformsToShow.map((plat) => {
+        const activeConn = mpConns.find((c: any) => c.platform === plat && c.status === "active");
+        const enabled = Boolean(mpFlags?.[plat]);
+        const sum = mpSummaries?.[plat];
+        const hasItems = (sum?.items_count || 0) > 0;
+
+        // في وضع "الكل": لو المنصة غير مفعّلة ومش مربوطة ومفيش لها بيانات نخفيها لتقليل الزحمة
+        if (selectedPlatform === "all" && !activeConn && !hasItems) {
+          return null;
+        }
+
+        const isSyncing = syncingPlatform === plat;
+
+        return (
+          <Card key={plat} className="space-y-3 animate-rise">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-[11px] bg-[#38BDF8]/12 border border-[#38BDF8]/30 text-[#7DD3FC] flex items-center justify-center shrink-0">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-[15px] font-bold text-[#FFFFFF]">{PLATFORM_LABELS[plat]}</h2>
+                    {activeConn ? (
+                      <Badge tone="emerald">متصل</Badge>
+                    ) : enabled ? (
+                      <Badge tone="neutral">غير مربوط</Badge>
+                    ) : (
+                      <Badge tone="neutral">معطّل</Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-semibold text-[#9A9A9A] truncate mt-0.5">
+                    {activeConn
+                      ? activeConn.account_name || activeConn.account_handle || activeConn.external_account_id
+                      : "صفحات أو حسابات منشئ المحتوى"}
+                    {activeConn?.last_synced_at
+                      ? ` · آخر تحديث ${formatDateArabic(activeConn.last_synced_at)}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+
+              {activeConn ? (
+                <button
+                  type="button"
+                  onClick={() => onSyncPlatform(plat, activeConn.id)}
+                  disabled={isSyncing}
+                  className="h-[34px] px-3 rounded-[10px] bg-[#1A1A1A] border border-[#2F2F2F] hover:border-[#C4FF00]/60 text-[11px] font-bold text-[#C4FF00] flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+                  <span>{isSyncing ? "جاري..." : "تحديث"}</span>
+                </button>
+              ) : (
+                <Link
+                  href="/account"
+                  className="h-[34px] px-3 rounded-[10px] bg-[#1A1A1A] border border-[#2F2F2F] text-[11px] font-bold text-[#C4FF00] flex items-center gap-1 shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>من حسابي</span>
+                </Link>
+              )}
             </div>
 
-            <div className="flex items-center justify-between text-[11px] font-semibold text-[#9A9A9A] pt-0.5">
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#34D399]" />
-                <span>
-                  موثق عبر OAuth · <bdi className="text-[#FFFFFF]">{ytSummary.videos_count}</bdi> فيديو
-                </span>
-              </span>
-              <Link href="/account" className="text-[#C4FF00] hover:underline">
-                إدارة الحسابات
-              </Link>
-            </div>
-          </>
-        ) : (
-          <div className="rounded-[12px] bg-[#0B0B0B]/90 border border-[#242424] p-3 flex items-start justify-between gap-3">
-            <p className="text-[12px] font-semibold text-[#BDBDBD] leading-relaxed">
-              {activeYtConn
-                ? "تم ربط قناتك بنجاح. اضغط «تحديث» لسحب أول دفعة من بيانات الظهور والـ CTR ومتوسط المشاهدة."
-                : "اربط قناتك بصلاحية قراءة فقط (OAuth) لفتح تحليلات CTR والظهور ومعايرة دقة القمع وزيادة ثقة تقييم البراندات."}
-            </p>
-          </div>
-        )}
-      </section>
+            {hasItems ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <MetricTile label="المنشورات" value={formatNumber(sum.items_count)} />
+                  <MetricTile label="المشاهدات" value={formatNumber(sum.total_views)} accent />
+                  <MetricTile label="الإعجابات" value={formatNumber(sum.total_likes)} />
+                  <MetricTile label="التعليقات" value={formatNumber(sum.total_comments)} />
+                </div>
 
-      {/* 2. معايرة القمع (Funnel Attribution — Phase 9) */}
+                {sum.recent_items?.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-[#9A9A9A] block">
+                      أحدث المنشورات المسحوبة
+                    </span>
+                    {sum.recent_items.slice(0, selectedPlatform === "all" ? 2 : 5).map((item: any) => (
+                      <a
+                        key={item.id}
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] hover:border-[#C4FF00]/50 px-3 py-2 flex items-center justify-between gap-2 text-[12px] transition-colors"
+                      >
+                        <span className="font-semibold text-[#FFFFFF] truncate flex-1">
+                          {item.title}
+                        </span>
+                        <div className="flex items-center gap-2.5 text-[11px] font-display text-[#9A9A9A] shrink-0">
+                          {item.views !== null && (
+                            <span className="flex items-center gap-1 text-[#C4FF00] font-bold">
+                              <Eye className="w-3 h-3" />
+                              <bdi>{formatNumber(item.views)}</bdi>
+                            </span>
+                          )}
+                          {item.likes !== null && (
+                            <span className="flex items-center gap-1">
+                              <Heart className="w-3 h-3 text-[#FB7185]" />
+                              <bdi>{formatNumber(item.likes)}</bdi>
+                            </span>
+                          )}
+                          {item.comments !== null && (
+                            <span className="flex items-center gap-1">
+                              <MessageCircle className="w-3 h-3 text-[#7DD3FC]" />
+                              <bdi>{formatNumber(item.comments)}</bdi>
+                            </span>
+                          )}
+                          <ExternalLink className="w-3 h-3 text-[#666666]" />
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="rounded-[12px] bg-[#0B0B0B] border border-[#242424] p-3">
+                <p className="text-[12px] font-semibold text-[#BDBDBD] leading-relaxed">
+                  {activeConn
+                    ? `حساب ${PLATFORM_LABELS[plat]} مربوط. اضغط «تحديث» أعلى البطاقة لسحب أحدث المنشورات والمشاهدات والتفاعلات الآن.`
+                    : `اربط حساب ${PLATFORM_LABELS[plat]} من صفحة «حسابي» لبدء تحليل المنشورات ومقارنة الأداء.`}
+                </p>
+              </div>
+            )}
+          </Card>
+        );
+      })}
+
+      {/* 3. تشخيص القمع والتوقعات للمنصة المختارة */}
       {predictions && funnel && (
         <Card className="space-y-3.5 animate-rise">
           <SectionHeader
             icon={<Filter className="w-4 h-4" />}
-            title="تشخيص قمع المشاهدات"
+            title={`تشخيص قمع المشاهدات (${
+              PLATFORM_LABELS[selectedPlatform === "all" ? "youtube" : selectedPlatform]
+            })`}
             subtitle="يحدد فين بتضيع المشاهدات: العنوان ولا الموضوع ولا الاحتفاظ؟"
             action={
               funnel.bottleneck ? (
@@ -260,13 +504,13 @@ export function IntelligenceOverview({
         </Card>
       )}
 
-      {/* 3. التنبؤات المحكومة بالأدلة (4 بوابات مستقلة — Phase 9) */}
+      {/* 4. التنبؤات المحكومة بالأدلة */}
       {predictions && (
         <Card className="space-y-3.5 animate-rise">
           <SectionHeader
             icon={<Clock className="w-4 h-4" />}
             title="توقعات مبنية على الأدلة"
-            subtitle="كل توقع يفتح فقط لما يتوفر عدد كافٍ من بياناتك الفعلية"
+            subtitle="كل توقع يفتح فقط لما يتوفر عدد كافٍ من منشورات المنصة"
           />
 
           <div className="grid grid-cols-1 gap-2.5">
@@ -316,11 +560,6 @@ export function IntelligenceOverview({
                       {key === "best_time" && block?.best_window && (
                         <p className="font-bold text-[#C4FF00]">
                           {block.best_window.day_ar} — {block.best_window.block_ar}
-                          {block.best_window.lift_log !== undefined && (
-                            <span className="text-[#9A9A9A] font-semibold mr-2">
-                              (أثر +{Number(block.best_window.lift_log).toFixed(2)})
-                            </span>
-                          )}
                         </p>
                       )}
                       {key === "topic" && block?.top_topics?.length > 0 && (
@@ -334,8 +573,7 @@ export function IntelligenceOverview({
                       )}
                       {key === "format" && block?.best_format && (
                         <p className="font-bold text-[#34D399]">
-                          الأقوى لقناتك:{" "}
-                          {block.best_format === "short" ? "شورتس" : "فيديو طويل"}
+                          الأقوى لحسابك: {block.best_format === "short" ? "شورتس / ريلز" : block.best_format}
                         </p>
                       )}
                       {key === "outcome" && (
@@ -369,16 +607,15 @@ export function IntelligenceOverview({
         </Card>
       )}
 
-      {/* 4. مقارنة الأداء عبر المنصات (Z_bucket — Phase 7) */}
-      <Card className="space-y-3.5 animate-rise">
-        <SectionHeader
-          icon={<Globe className="w-4 h-4" />}
-          title="الأداء عبر المنصات (Z_bucket)"
-          subtitle="نُقارن كل منصة وصيغة بمعيارها الداخلي دون خلط المشاهدات الخام"
-          action={<Badge tone="neutral">{buckets.length} شريحة</Badge>}
-        />
-
-        {buckets.length > 0 ? (
+      {/* 5. مقارنة الأداء المعياري عبر المنصات (Z_bucket) */}
+      {buckets.length > 0 && (
+        <Card className="space-y-3.5 animate-rise">
+          <SectionHeader
+            icon={<Layers className="w-4 h-4" />}
+            title="المقارنة المعيارية (Z_bucket)"
+            subtitle="تقييم كل منصة وصيغة بمعيارها الداخلي دون خلط المشاهدات الخام"
+            action={<Badge tone="neutral">{buckets.length} شريحة</Badge>}
+          />
           <div className="space-y-2.5">
             {buckets.map((b: any) => (
               <div
@@ -417,19 +654,16 @@ export function IntelligenceOverview({
                   <bdi className="text-[14px] font-black text-[#FFFFFF] block">
                     {formatNumber(b.median_views)}
                   </bdi>
-                  <span className="text-[11px] font-bold text-[#C4FF00]">
-                    أعلى Z={b.top_z_bucket}
-                  </span>
+                  <span className="text-[11px] font-bold text-[#C4FF00]">أعلى Z={b.top_z_bucket}</span>
                 </div>
               </div>
             ))}
 
             {transfers.length > 0 && (
               <div className="pt-1 space-y-2">
-                <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#7DD3FC]">
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>أفكار ناجحة قابلة للنقل بين المنصات (استكشافية)</span>
-                </div>
+                <span className="text-[12px] font-bold text-[#7DD3FC] block">
+                  مواضيع متفوقة عبر أكثر من منصة (استكشافية)
+                </span>
                 {transfers.slice(0, 3).map((tr: any, idx: number) => (
                   <div
                     key={idx}
@@ -444,22 +678,10 @@ export function IntelligenceOverview({
               </div>
             )}
           </div>
-        ) : (
-          <div className="rounded-[12px] bg-[#0B0B0B] border border-[#242424] p-3 flex items-center justify-between gap-3">
-            <p className="text-[12px] font-semibold text-[#9A9A9A] leading-relaxed">
-              اربط إنستجرام أو فيسبوك من صفحة «حسابي» لرؤية مقارنة موحّدة بين كل منصة.
-            </p>
-            <Link
-              href="/account"
-              className="text-[12px] font-bold text-[#C4FF00] whitespace-nowrap shrink-0 hover:underline"
-            >
-              ربط منصة
-            </Link>
-          </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
-      {/* 5. الجاهزية التجارية والبراندات (Brand Fit — Phase 8) */}
+      {/* 6. الجاهزية التجارية والبراندات */}
       {brandFit && (
         <Card className="space-y-3.5 animate-rise">
           <SectionHeader
@@ -504,7 +726,13 @@ export function IntelligenceOverview({
                   value={Number(v.fit_score || 0)}
                   max={99}
                   displayValue={`${v.fit_score}/99`}
-                  color={Number(v.fit_score) >= 70 ? "#C4FF00" : Number(v.fit_score) >= 45 ? "#00BB7F" : "#7A7A7A"}
+                  color={
+                    Number(v.fit_score) >= 70
+                      ? "#C4FF00"
+                      : Number(v.fit_score) >= 45
+                        ? "#00BB7F"
+                        : "#7A7A7A"
+                  }
                 />
               ))}
               {verticals.length > 4 && (
@@ -533,7 +761,7 @@ export function IntelligenceOverview({
         </Card>
       )}
 
-      {/* 6. الفرص الإعلانية النشطة الموثقة (Phase 10) */}
+      {/* 7. الفرص الإعلانية النشطة */}
       {adCampaigns.length > 0 && (
         <section className="vanta-hero-card p-4 space-y-3 animate-rise">
           <SectionHeader
@@ -565,7 +793,6 @@ export function IntelligenceOverview({
         </section>
       )}
 
-      {/* ملاحظة منهجية واضحة */}
       <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#7A7A7A] py-1">
         <Activity className="w-3.5 h-3.5 text-[#C4FF00]" />
         <span>محرك VANTA إحصائي حتمي — يبني القرارات من أرقامك فقط بدون تخمين</span>

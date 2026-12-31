@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContentItem;
 use App\Models\ContentMetricSnapshot;
 use App\Models\PlatformConnection;
 use App\Services\Intelligence\Adapters\YouTubeAnalyticsAdapter;
@@ -172,6 +173,14 @@ class YouTubeOAuthController extends Controller
             ')
             ->first();
 
+        $ytItems = ContentItem::where('user_id', $userId)
+            ->where('platform', 'youtube')
+            ->where('ownership_scope', 'owned')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get();
+
         return response()->json([
             'status' => 'success',
             'data'   => [
@@ -181,6 +190,22 @@ class YouTubeOAuthController extends Controller
                     'avg_ctr'           => $analyticsSummary && $analyticsSummary->avg_ctr !== null ? round((float) $analyticsSummary->avg_ctr, 2) : null,
                     'total_impressions' => (int) ($analyticsSummary->total_impressions ?? 0),
                     'avg_watch_sec'     => $analyticsSummary && $analyticsSummary->avg_watch_sec !== null ? round((float) $analyticsSummary->avg_watch_sec, 1) : null,
+                ],
+                'content_summary' => [
+                    'items_count'    => $ytItems->count(),
+                    'total_views'    => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_views ?? 0)),
+                    'total_likes'    => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_likes ?? 0)),
+                    'total_comments' => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_comments ?? 0)),
+                    'recent_items'   => $ytItems->take(5)->map(fn (ContentItem $i) => [
+                        'id'           => $i->id,
+                        'title'        => $i->title_or_caption,
+                        'url'          => $i->url,
+                        'format'       => $i->format,
+                        'views'        => $i->latest_views,
+                        'likes'        => $i->latest_likes,
+                        'comments'     => $i->latest_comments,
+                        'published_at' => $i->published_at?->toIso8601String(),
+                    ])->values(),
                 ],
             ],
         ]);

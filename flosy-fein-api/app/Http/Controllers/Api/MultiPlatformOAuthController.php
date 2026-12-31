@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContentItem;
 use App\Models\PlatformConnection;
 use App\Services\Intelligence\Adapters\MetaFacebookAdapter;
 use App\Services\Intelligence\Adapters\MetaInstagramAdapter;
@@ -36,6 +37,35 @@ class MultiPlatformOAuthController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
+        $platformSummaries = [];
+        foreach (self::SUPPORTED as $plat) {
+            $platItems = ContentItem::where('user_id', $userId)
+                ->where('platform', $plat)
+                ->where('ownership_scope', 'owned')
+                ->orderByDesc('published_at')
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get();
+
+            $platformSummaries[$plat] = [
+                'items_count'    => $platItems->count(),
+                'views_count'    => $platItems->whereNotNull('latest_views')->count(),
+                'total_views'    => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_views ?? 0)),
+                'total_likes'    => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_likes ?? 0)),
+                'total_comments' => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_comments ?? 0)),
+                'recent_items'   => $platItems->take(5)->map(fn (ContentItem $i) => [
+                    'id'           => $i->id,
+                    'title'        => $i->title_or_caption,
+                    'url'          => $i->url,
+                    'format'       => $i->format,
+                    'views'        => $i->latest_views,
+                    'likes'        => $i->latest_likes,
+                    'comments'     => $i->latest_comments,
+                    'published_at' => $i->published_at?->toIso8601String(),
+                ])->values(),
+            ];
+        }
+
         return response()->json([
             'status' => 'success',
             'data'   => [
@@ -44,8 +74,9 @@ class MultiPlatformOAuthController extends Controller
                     'facebook'  => (bool) config('intelligence.platforms.facebook_enabled'),
                     'tiktok'    => (bool) config('intelligence.platforms.tiktok_enabled'),
                 ],
-                'connections' => $connections,
-                'profile'     => $this->profiler->buildProfile($userId),
+                'connections'        => $connections,
+                'profile'            => $this->profiler->buildProfile($userId),
+                'platform_summaries' => $platformSummaries,
             ],
         ]);
     }
