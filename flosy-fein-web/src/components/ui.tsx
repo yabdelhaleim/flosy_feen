@@ -498,3 +498,197 @@ export function DateInput({
     </div>
   );
 }
+
+// 19. Badge (شارات الحالة بتباين واضح وبأحجام مقروءة >= 11px)
+export type BadgeTone = "volt" | "emerald" | "amber" | "sky" | "rose" | "neutral";
+
+export function Badge({
+  children,
+  tone = "neutral",
+  className = "",
+}: {
+  children: React.ReactNode;
+  tone?: BadgeTone;
+  className?: string;
+}) {
+  const tones: Record<BadgeTone, string> = {
+    volt: "bg-[#C4FF00]/14 text-[#C4FF00] border-[#C4FF00]/30",
+    emerald: "bg-[#00BB7F]/14 text-[#34D399] border-[#00BB7F]/30",
+    amber: "bg-[#F99C00]/14 text-[#FBBF24] border-[#F99C00]/30",
+    sky: "bg-[#38BDF8]/14 text-[#7DD3FC] border-[#38BDF8]/30",
+    rose: "bg-[#FF2357]/14 text-[#FB7185] border-[#FF2357]/30",
+    neutral: "bg-[#1D1D1D] text-[#C4C4C4] border-[#2E2E2E]",
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[999px] border text-[11px] font-bold leading-tight whitespace-nowrap ${tones[tone]} ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+// 20. SectionHeader (عنوان قسم موحد مع أيقونة واختصار إجراء)
+export function SectionHeader({
+  icon,
+  title,
+  subtitle,
+  action,
+}: {
+  icon?: React.ReactNode;
+  title: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="flex items-center gap-2.5 min-w-0">
+        {icon && (
+          <div className="w-8 h-8 rounded-[10px] bg-[#1A1A1A] border border-[#2B2B2B] text-[#C4FF00] flex items-center justify-center shrink-0">
+            {icon}
+          </div>
+        )}
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-bold text-[#FFFFFF] leading-snug">{title}</h3>
+          {subtitle && (
+            <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5 leading-relaxed">{subtitle}</p>
+          )}
+        </div>
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  );
+}
+
+// 21. MetricTile (مربع مؤشر رقمي نظيف بتباين عالٍ)
+export function MetricTile({
+  label,
+  value,
+  sublabel,
+  accent = false,
+  className = "",
+}: {
+  label: string;
+  value: string | number;
+  sublabel?: string;
+  accent?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`rounded-[12px] bg-[#0B0B0B] border border-[#242424] px-3 py-2.5 flex flex-col justify-between gap-1 ${className}`}
+    >
+      <span className="text-[11px] font-semibold text-[#9A9A9A] leading-tight">{label}</span>
+      <bdi
+        dir="ltr"
+        className={`text-[15px] font-black font-display tabular-nums leading-tight ${
+          accent ? "text-[#C4FF00]" : "text-[#FFFFFF]"
+        }`}
+      >
+        {value}
+      </bdi>
+      {sublabel && <span className="text-[11px] font-semibold text-[#7E7E7E] leading-tight">{sublabel}</span>}
+    </div>
+  );
+}
+
+// 22. RingGauge (مؤشر دائري SVG للدرجات والنسب بدون مكتبات ثقيلة)
+export function RingGauge({
+  value,
+  max = 100,
+  size = 64,
+  strokeWidth = 6,
+  color = "#C4FF00",
+  label,
+  sublabel,
+}: {
+  value: number;
+  max?: number;
+  size?: number;
+  strokeWidth?: number;
+  color?: string;
+  label?: string;
+  sublabel?: string;
+}) {
+  const safeVal = Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0;
+  const pct = max > 0 ? safeVal / max : 0;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - pct);
+
+  return (
+    <div
+      className="relative inline-flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="#252525"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          style={{ transition: "stroke-dashoffset 0.5s cubic-bezier(0.16, 1, 0.3, 1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
+        <bdi className="text-[14px] font-black font-display tabular-nums text-[#FFFFFF]">
+          {label ?? Math.round(safeVal)}
+        </bdi>
+        {sublabel && (
+          <span className="text-[11px] font-semibold text-[#8A8A8A] mt-0.5">{sublabel}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// 23. BarRow (شريط أفقي واضح لعرض توزيع الأوزان والدرجات)
+export function BarRow({
+  label,
+  value,
+  max = 100,
+  displayValue,
+  hint,
+  color = "#C4FF00",
+}: {
+  label: string;
+  value: number;
+  max?: number;
+  displayValue?: string;
+  hint?: string;
+  color?: string;
+}) {
+  const safeVal = Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0;
+  const pct = max > 0 ? Math.round((safeVal / max) * 100) : 0;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-[12px]">
+        <span className="font-semibold text-[#E5E5E5] truncate">{label}</span>
+        <bdi className="font-bold font-display tabular-nums text-[#C4FF00] shrink-0">
+          {displayValue ?? `${pct}%`}
+        </bdi>
+      </div>
+      <div className="w-full h-[6px] bg-[#222222] rounded-[999px] overflow-hidden">
+        <div
+          className="h-full rounded-[999px] transition-all duration-300 ease-out"
+          style={{ width: `${Math.max(2, pct)}%`, backgroundColor: color }}
+        />
+      </div>
+      {hint && <p className="text-[11px] font-semibold text-[#8A8A8A] leading-snug">{hint}</p>}
+    </div>
+  );
+}

@@ -1,91 +1,191 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { getUser, studioApi, copilotApi, youtubeOAuthApi, multiPlatformApi, brandFitApi, predictiveApi, activeAdsApi } from "@/lib/api";
-import GoalsSubNav from "@/components/GoalsSubNav";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  activeAdsApi,
+  brandFitApi,
+  copilotApi,
+  getUser,
+  multiPlatformApi,
+  predictiveApi,
+  studioApi,
+  youtubeOAuthApi,
+} from "@/lib/api";
+import { formatNumber } from "@/lib/formatters";
 import GrowthWorkspaceNav from "@/components/GrowthWorkspaceNav";
 import {
-  Search,
-  Sparkles,
-  TrendingUp,
-  Video,
-  Target,
-  Flame,
-  Eye,
+  AppBar,
+  Badge,
+  BarRow,
+  Card,
+  EmptyState,
+  MetricTile,
+  PrimaryButton,
+  RingGauge,
+  SectionHeader,
+  Toast,
+} from "@/components/ui";
+import { IntelligenceOverview } from "@/components/vanta/intelligence/IntelligenceOverview";
+import { RecommendationsLedger } from "@/components/vanta/intelligence/RecommendationsLedger";
+import { StrategyBriefCard } from "@/components/vanta/intelligence/StrategyBriefCard";
+import {
   BarChart2,
-  CheckCircle2,
-  KeyRound,
+  BookmarkCheck,
   BookOpen,
   CalendarClock,
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  Flame,
+  KeyRound,
+  Link2,
+  Search,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Video,
 } from "lucide-react";
 
-export default function SmartToolsHubPage() {
+type StudioTab = "research" | "intelligence" | "ledger" | "channel" | "scorer" | "study";
+
+const STARTER_TOPICS = ["تطوير الذات", "برمجة", "إدارة المال", "تصوير ومونتاج"];
+
+function StudioHubContent() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"research" | "channel" | "scorer" | "study">("research");
+  const searchParams = useSearchParams();
+
+  const [activeTab, setActiveTab] = useState<StudioTab>("research");
   const [domainFilter, setDomainFilter] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
-  // 1. بحث الأفكار والترند
+  // 1. بحث الأفكار والخطط
   const [keyword, setKeyword] = useState("");
   const [region, setRegion] = useState("EG");
   const [format, setFormat] = useState("all");
   const [loadingResearch, setLoadingResearch] = useState(false);
   const [researchData, setResearchData] = useState<any>(null);
-  const [convertingId, setConvertingId] = useState<number | null>(null);
-  const [savedRecs, setSavedRecs] = useState<any[]>([]);
+  const [convertingKey, setConvertingKey] = useState<string | null>(null);
+  const [savedTitleKeys, setSavedTitleKeys] = useState<Record<string, boolean>>({});
+
+  // 2. سجل التوصيات والنتائج
+  const [recStatus, setRecStatus] = useState<string>("saved");
+  const [recsList, setRecsList] = useState<any[]>([]);
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
+  const [scanningMatches, setScanningMatches] = useState(false);
   const [feedbackSummary, setFeedbackSummary] = useState<any>(null);
-  const [rejectReasonById, setRejectReasonById] = useState<Record<number, string>>({});
-  const [oauthAnalytics, setOauthAnalytics] = useState<any>(null);
+
+  // 3. مركز ذكاء القناة (Phases 6–10)
+  const [loadingIntel, setLoadingIntel] = useState(true);
+  const [oauthStatus, setOauthStatus] = useState<any>(null);
   const [crossPlatformProfile, setCrossPlatformProfile] = useState<any>(null);
   const [brandFit, setBrandFit] = useState<any>(null);
   const [predictions, setPredictions] = useState<any>(null);
   const [activeAds, setActiveAds] = useState<any>(null);
+  const [syncingYouTube, setSyncingYouTube] = useState(false);
 
-  // 2. فاحص القنوات
+  // 4. فاحص القنوات
   const [channelInput, setChannelInput] = useState("");
   const [loadingChannel, setLoadingChannel] = useState(false);
   const [channelData, setChannelData] = useState<any>(null);
   const [channelError, setChannelError] = useState("");
 
-  // 3. مقيّم العناوين
+  // 5. مقيّم العناوين
   const [titleInput, setTitleInput] = useState("");
   const [titleScoreData, setTitleScoreData] = useState<any>(null);
+  const [scoringTitle, setScoringTitle] = useState(false);
 
-  // 4. ملخص المذاكرة والكورسات
+  // 6. ملخص المذاكرة والكورسات
   const [videoUrl, setVideoUrl] = useState("");
   const [rawNotes, setRawNotes] = useState("");
   const [summarizing, setSummarizing] = useState(false);
   const [studyResult, setStudyResult] = useState<any>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3200);
+  }, []);
+
+  // مزامنة التبويب مع رابط URL عند التنقل من GrowthWorkspaceNav أو روابط خارجية
+  useEffect(() => {
+    const tabParam = searchParams.get("tab") as StudioTab | null;
+    const domParam = searchParams.get("domain");
+    if (
+      tabParam === "research" ||
+      tabParam === "intelligence" ||
+      tabParam === "ledger" ||
+      tabParam === "channel" ||
+      tabParam === "scorer" ||
+      tabParam === "study"
+    ) {
+      setActiveTab(tabParam);
+    }
+    setDomainFilter(domParam || null);
+  }, [searchParams]);
+
+  const loadIntelligence = useCallback(async () => {
+    setLoadingIntel(true);
+    try {
+      const [yt, mp, bf, pr, ads] = await Promise.all([
+        youtubeOAuthApi.getStatus().catch(() => null),
+        multiPlatformApi.getStatus().catch(() => null),
+        brandFitApi.evaluate().catch(() => null),
+        predictiveApi.get("youtube").catch(() => null),
+        activeAdsApi.list().catch(() => null),
+      ]);
+      setOauthStatus(yt);
+      setCrossPlatformProfile(mp?.profile || null);
+      setBrandFit(bf);
+      setPredictions(pr);
+      setActiveAds(ads);
+    } finally {
+      setLoadingIntel(false);
+    }
+  }, []);
+
+  const loadRecs = useCallback(async (status: string) => {
+    try {
+      const list = await studioApi.getRecommendations(status);
+      setRecsList(list || []);
+    } catch {
+      setRecsList([]);
+    }
+  }, []);
 
   useEffect(() => {
     if (!getUser()) {
       router.push("/auth/login");
       return;
     }
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get("tab");
-      const dom = params.get("domain");
-      if (tab === "research" || tab === "channel" || tab === "scorer" || tab === "study") {
-        setActiveTab(tab);
-      }
-      if (dom) setDomainFilter(dom);
-    }
-    studioApi.getRecommendations("saved").then((list) => setSavedRecs(list || [])).catch(() => {});
+    loadIntelligence();
+    loadRecs("saved");
     studioApi.getFeedbackSummary().then((sum) => setFeedbackSummary(sum || null)).catch(() => {});
-    youtubeOAuthApi.getStatus().then((st) => setOauthAnalytics(st || null)).catch(() => {});
-    multiPlatformApi.getStatus().then((st) => setCrossPlatformProfile(st?.profile || null)).catch(() => {});
-    brandFitApi.evaluate().then((bf) => setBrandFit(bf || null)).catch(() => {});
-    predictiveApi.get("youtube").then((pr) => setPredictions(pr || null)).catch(() => {});
-    activeAdsApi.list().then((ads) => setActiveAds(ads || null)).catch(() => {});
-  }, [router]);
+  }, [router, loadIntelligence, loadRecs]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+  const switchTab = (next: StudioTab) => {
+    setActiveTab(next);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", next);
+    router.replace(`/goals/studio?${params.toString()}`, { scroll: false });
+  };
+
+  const handleRecStatusChange = (status: string) => {
+    setRecStatus(status);
+    loadRecs(status);
+  };
+
+  const handleSyncYouTube = async (connectionId?: number) => {
+    setSyncingYouTube(true);
+    try {
+      const res = await youtubeOAuthApi.syncNow(connectionId);
+      showToast(res?.message || "تم تحديث تحليلات يوتيوب بنجاح");
+      await loadIntelligence();
+    } catch (err: any) {
+      showToast(err?.message || "تعذر تحديث التحليلات حالياً");
+    } finally {
+      setSyncingYouTube(false);
+    }
   };
 
   const handleResearch = async (e?: React.FormEvent, overrideKeyword?: string) => {
@@ -105,18 +205,18 @@ export default function SmartToolsHubPage() {
     }
   };
 
-  const handleConvertIdea = async (idea: any) => {
-    setConvertingId(idea.id);
+  const handleConvertIdea = async (keyId: string, title: string, fmt?: string) => {
+    setConvertingKey(keyId);
     try {
       const res = await studioApi.convertToGoal({
-        title: idea.title,
-        format: idea.format === "shorts" ? "shorts" : "long",
+        title,
+        format: fmt === "shorts" || fmt === "short" ? "shorts" : "long",
       });
-      showToast(res.message || "تم تحويل الفكرة لهدف في أهدافي! 🎯");
+      showToast(res.message || "تم تحويل الفكرة لخطة في أهدافي");
     } catch (err: any) {
       showToast(err?.message || "تعذر إنشاء الهدف");
     } finally {
-      setConvertingId(null);
+      setConvertingKey(null);
     }
   };
 
@@ -138,10 +238,11 @@ export default function SmartToolsHubPage() {
         confidence_score: brief.confidence_score,
         reasons_json: brief.reasons_json,
       });
-      if (res.data) {
-        setSavedRecs((prev) => [res.data, ...prev]);
+      setSavedTitleKeys((prev) => ({ ...prev, [brief.primary_title]: true }));
+      if (recStatus === "saved" && res.data) {
+        setRecsList((prev) => [res.data, ...prev]);
       }
-      showToast(res.message || "تم حفظ التوصية ⭐");
+      showToast(res.message || "تم حفظ الخطة في السجل");
     } catch (err: any) {
       showToast(err?.message || "تعذر حفظ التوصية");
     } finally {
@@ -149,14 +250,13 @@ export default function SmartToolsHubPage() {
     }
   };
 
-  const handleRejectSaved = async (recId: number) => {
+  const handleRejectRec = async (recId: number, reason: string) => {
     setActionBusyKey(`rej-${recId}`);
     try {
-      const reason = rejectReasonById[recId] || "not_my_style";
       const res = await studioApi.rejectRecommendation(recId, reason);
-      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
+      setRecsList((prev) => prev.filter((r) => r.id !== recId));
       studioApi.getFeedbackSummary().then((sum) => setFeedbackSummary(sum || null)).catch(() => {});
-      showToast(res.message || "تم تجاهل التوصية");
+      showToast(res.message || "تم تسجيل السبب وتحديث التفضيلات");
     } catch (err: any) {
       showToast(err?.message || "تعذر التجاهل");
     } finally {
@@ -164,14 +264,42 @@ export default function SmartToolsHubPage() {
     }
   };
 
+  const handleConvertSavedRec = async (recId: number) => {
+    setActionBusyKey(`goal-${recId}`);
+    try {
+      const res = await studioApi.convertRecommendationToGoal(recId);
+      setRecsList((prev) => prev.filter((r) => r.id !== recId));
+      studioApi.getFeedbackSummary().then((sum) => setFeedbackSummary(sum || null)).catch(() => {});
+      showToast(res.message || "تم تحويل التوصية لخطة");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر التحويل");
+    } finally {
+      setActionBusyKey(null);
+    }
+  };
+
+  const handleScanMatches = async () => {
+    setScanningMatches(true);
+    try {
+      const res = await studioApi.scanMatches();
+      const sum = await studioApi.getFeedbackSummary();
+      setFeedbackSummary(sum || null);
+      const count = sum?.pending_confirmations?.length ?? res?.matches_found ?? 0;
+      showToast(count > 0 ? `تم العثور على ${count} مطابقة للمراجعة` : "لا توجد مطابقات جديدة حالياً");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر فحص الفيديوهات");
+    } finally {
+      setScanningMatches(false);
+    }
+  };
+
   const handleConfirmMatch = async (recId: number, contentItemId: number) => {
     setActionBusyKey(`match-${recId}`);
     try {
       const res = await studioApi.confirmMatch(recId, contentItemId);
-      showToast(res.message || "تم ربط الفيديو المنشور ✅");
-      const sum = await studioApi.getFeedbackSummary();
+      showToast(res.message || "تم ربط الفيديو المنشور");
+      const [sum] = await Promise.all([studioApi.getFeedbackSummary(), loadRecs(recStatus)]);
       setFeedbackSummary(sum || null);
-      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
     } catch (err: any) {
       showToast(err?.message || "تعذر تأكيد الربط");
     } finally {
@@ -187,19 +315,6 @@ export default function SmartToolsHubPage() {
       setFeedbackSummary(sum || null);
     } catch (err: any) {
       showToast(err?.message || "تعذر الإغلاق");
-    } finally {
-      setActionBusyKey(null);
-    }
-  };
-
-  const handleConvertSavedRec = async (recId: number) => {
-    setActionBusyKey(`goal-${recId}`);
-    try {
-      const res = await studioApi.convertRecommendationToGoal(recId);
-      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
-      showToast(res.message || "تم تحويل التوصية لخطة 🎯");
-    } catch (err: any) {
-      showToast(err?.message || "تعذر التحويل");
     } finally {
       setActionBusyKey(null);
     }
@@ -224,11 +339,14 @@ export default function SmartToolsHubPage() {
   const handleScoreTitle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!titleInput.trim()) return;
+    setScoringTitle(true);
     try {
       const data = await studioApi.scoreTitle(titleInput.trim());
       setTitleScoreData(data);
     } catch (err: any) {
       showToast(err?.message || "حدث خطأ");
+    } finally {
+      setScoringTitle(false);
     }
   };
 
@@ -253,675 +371,715 @@ export default function SmartToolsHubPage() {
     if (!studyResult?.title) return;
     try {
       const res = await copilotApi.scheduleSpacedRepetition(studyResult.title);
-      showToast(res.message || "تمت جدولة المراجعة المتباعدة 📚");
+      showToast(res.message || "تمت جدولة المراجعة المتباعدة");
     } catch (err: any) {
       showToast(err?.message || "تعذر الجدولة");
     }
   };
 
+  const pendingCount = feedbackSummary?.pending_confirmations?.length || 0;
+
+  const studioTabs: { id: StudioTab; label: string; icon: any; domains: string[]; badge?: number }[] = [
+    { id: "research", label: "الأفكار", icon: Sparkles, domains: ["content"] },
+    { id: "ledger", label: "السجل", icon: BookmarkCheck, domains: ["content"], badge: pendingCount },
+    { id: "channel", label: "فحص قناة", icon: Video, domains: ["content"] },
+    { id: "scorer", label: "العناوين", icon: BarChart2, domains: ["content"] },
+    { id: "study", label: "المذاكرة", icon: BookOpen, domains: ["study"] },
+  ];
+
+  const visibleTabs = domainFilter
+    ? studioTabs.filter((t) => t.domains.includes(domainFilter))
+    : studioTabs;
+
+  const isIntelView = activeTab === "intelligence";
+  const opp = researchData?.opportunity;
+  const breakdown = opp?.breakdown;
+
   return (
-    <div className="min-h-screen bg-[#050505] text-white pb-28 px-4 pt-5 space-y-4 select-none">
-      {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#C4FF00] text-[#050505] px-4 py-2 rounded-full text-xs font-black shadow-[0_0_20px_rgba(196,255,0,0.4)]">
-          {toast}
-        </div>
-      )}
+    <div className="min-h-screen bg-[#050505] text-[#FFFFFF] pb-24">
+      <AppBar
+        title={isIntelView ? "ذكاء القناة" : "الاستوديو الذكي"}
+        subtitle={
+          isIntelView
+            ? "تحليلات OAuth · التوقعات · الجاهزية للبراندات"
+            : "بحث الفرص · خطط المحتوى · قياس النتائج"
+        }
+        action={
+          <Link
+            href="/account"
+            className="h-[34px] px-2.5 rounded-[10px] bg-[#141414] border border-[#2A2A2A] hover:border-[#C4FF00]/60 text-[11px] font-bold text-[#C4FF00] flex items-center gap-1.5 transition-colors"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>الربط والمفتاح</span>
+          </Link>
+        }
+      />
 
-      {/* الهيدر */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black mt-0.5">أدوات التخصص الذكية 🛠️</h1>
-        </div>
+      <Toast message={toast} />
 
-        <Link
-          href="/account"
-          className="px-3 py-2 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-[10px] font-bold text-[#C4FF00] flex items-center gap-1 hover:border-[#C4FF00]"
-        >
-          <KeyRound className="w-3.5 h-3.5" />
-          <span>مفتاح API</span>
-        </Link>
-      </div>
+      <div className="p-4 space-y-4">
+        {/* مبدل واحد نظيف بدون تكديس أشرطة */}
+        <GrowthWorkspaceNav activeDomain={domainFilter} activeStudioTab={activeTab} />
 
-      {/* شريط التنقل الموحد + مبدل مساحة النمو والأدوات */}
-      <GoalsSubNav />
-      <GrowthWorkspaceNav activeDomain={domainFilter} />
-
-      {/* التبويبات المفلترة حسب المجال */}
-      {(() => {
-        const allTabs = [
-          { id: "research", label: "الأفكار ⚡", domains: ["content"] },
-          { id: "channel", label: "القنوات 📊", domains: ["content"] },
-          { id: "scorer", label: "العناوين 🎯", domains: ["content"] },
-          { id: "study", label: "مذاكرة 📚", domains: ["study"] },
-        ];
-        const visibleTabs = domainFilter
-          ? allTabs.filter((t) => t.domains.includes(domainFilter))
-          : allTabs;
-        const gridCols = visibleTabs.length === 1 ? "grid-cols-1" : visibleTabs.length === 3 ? "grid-cols-3" : "grid-cols-4";
-        return (
+        {/* شريط التبويبات الفرعية داخل الاستوديو فقط */}
+        {!isIntelView && (
           <div className="space-y-2">
-            <div className={`grid ${gridCols} gap-1 bg-[#141414] p-1.5 rounded-2xl border border-[#2A2A2A]`}>
-              {visibleTabs.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id as any)}
-                  className={`py-2 rounded-xl text-[11px] font-black transition-all ${
-                    activeTab === t.id ? "bg-[#C4FF00] text-[#050505]" : "text-[#9A9A9A] hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {visibleTabs.map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => switchTab(t.id)}
+                    className={`min-h-[38px] px-3 rounded-[10px] text-[12px] font-bold border shrink-0 flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? "bg-[#1D1D1D] border-[#C4FF00] text-[#C4FF00]"
+                        : "bg-[#111111] border-[#242424] text-[#9A9A9A] hover:text-[#FFFFFF]"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{t.label}</span>
+                    {t.badge && t.badge > 0 ? (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C4FF00] text-[#050505] text-[11px] font-black font-display flex items-center justify-center">
+                        {t.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
+
             {domainFilter && (
               <div className="flex items-center justify-between text-[11px] px-1">
-                <span className="text-[#9A9A9A] font-bold">
+                <span className="text-[#9A9A9A] font-semibold">
                   معروض أدوات مجالك فقط لتركيز أعلى
                 </span>
                 <button
-                  onClick={() => setDomainFilter(null)}
-                  className="text-[#C4FF00] font-black hover:underline"
+                  type="button"
+                  onClick={() => {
+                    setDomainFilter(null);
+                    router.replace(`/goals/studio?tab=${activeTab}`, { scroll: false });
+                  }}
+                  className="text-[#C4FF00] font-bold hover:underline"
                 >
-                  عرض كل الأدوات
+                  عرض الكل
                 </button>
               </div>
             )}
           </div>
-        );
-      })()}
+        )}
 
-      {/* 1. بحث الأفكار */}
-      {activeTab === "research" && (
-        <div className="space-y-4">
-          <form onSubmit={(e) => handleResearch(e)} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-            <div className="relative">
-              <input
-                type="text"
-                required
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="اكتب مجالك (مثال: برمجة، طبخ، عقارات)"
-                className="clean-input w-full px-4 py-3 pl-11 text-sm font-bold"
-              />
-              <Search className="w-4 h-4 text-[#C4FF00] absolute left-4 top-1/2 -translate-y-1/2" />
-            </div>
+        {/* ========================= 1. مركز ذكاء القناة (Phases 6–10) ========================= */}
+        {isIntelView && (
+          <IntelligenceOverview
+            loading={loadingIntel}
+            oauthStatus={oauthStatus}
+            crossPlatformProfile={crossPlatformProfile}
+            brandFit={brandFit}
+            predictions={predictions}
+            activeAds={activeAds}
+            syncingYouTube={syncingYouTube}
+            onSyncYouTube={handleSyncYouTube}
+          />
+        )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <select value={region} onChange={(e) => setRegion(e.target.value)} className="clean-input px-3 py-2.5 text-xs font-bold">
-                <option value="EG">🇪🇬 مصر</option>
-                <option value="SA">🇸🇦 السعودية</option>
-                <option value="AE">🇦🇪 الإمارات</option>
-                <option value="US">🇺🇸 أمريكا</option>
-                <option value="GLOBAL">🌍 عالمي</option>
-              </select>
-
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className="clean-input px-3 py-2.5 text-xs font-bold">
-                <option value="all">كل الصيغ</option>
-                <option value="shorts">شورتس / ريلز</option>
-                <option value="long">فيديو طويل</option>
-              </select>
-            </div>
-
-            <button type="submit" disabled={loadingResearch} className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
-              <Sparkles className="w-4 h-4" />
-              <span>{loadingResearch ? "جاري البحث والتحليل..." : "ولّد أفكار من الترند ⚡"}</span>
-            </button>
-          </form>
-
-          {/* تأكيد الفيديوهات المنشورة + ملخص التفضيلات مقابل النتائج الفعلية (Phase 5) */}
-          {feedbackSummary?.pending_confirmations?.length > 0 && (
-            <div className="bg-[#141414] border border-[#C4FF00]/45 rounded-3xl p-4 space-y-2.5">
-              <h3 className="text-xs font-black text-[#C4FF00]">هل ده الفيديو المنشور من التوصية؟</h3>
-              <div className="space-y-2">
-                {feedbackSummary.pending_confirmations.map((rec: any) => {
-                  const cand = rec.candidate_match_ids_json?.[0];
-                  if (!cand) return null;
-                  return (
-                    <div key={rec.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-2">
-                      <p className="text-[11px] text-[#9A9A9A]">
-                        التوصية: <span className="text-white font-bold">{rec.edited_title || rec.topic_label}</span>
-                      </p>
-                      <p className="text-xs font-black text-white">🎬 {cand.title}</p>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleConfirmMatch(rec.id, cand.content_item_id)}
-                          disabled={actionBusyKey === `match-${rec.id}`}
-                          className="flex-1 py-1.5 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black"
-                        >
-                          نعم، ده الفيديو ✅
-                        </button>
-                        <button
-                          onClick={() => handleDismissMatch(rec.id)}
-                          disabled={actionBusyKey === `dismiss-${rec.id}`}
-                          className="px-3 py-1.5 rounded-xl bg-[#141414] border border-[#2A2A2A] text-[#9A9A9A] text-[11px] font-bold"
-                        >
-                          لأ، مش هو
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {feedbackSummary && (feedbackSummary.preferences?.total_decisions > 0 || feedbackSummary.audience_outcomes?.evaluated_count > 0) && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-3 space-y-1">
-                <span className="text-[10px] font-bold text-[#9A9A9A] block">تفضيلاتك (قبول/رفض)</span>
-                <span className="text-sm font-black text-white font-display">
-                  {feedbackSummary.preferences.acceptance_rate !== null
-                    ? `${Math.round(feedbackSummary.preferences.acceptance_rate * 100)}% قبول`
-                    : "—"}
-                </span>
-              </div>
-              <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-3 space-y-1">
-                <span className="text-[10px] font-bold text-[#9A9A9A] block">النتائج الفعلية (7 أيام)</span>
-                <span className="text-sm font-black text-[#C4FF00] font-display">
-                  {feedbackSummary.audience_outcomes.evaluated_count > 0
-                    ? `Z=${feedbackSummary.audience_outcomes.avg_actual_z_log_7d} (${feedbackSummary.audience_outcomes.evaluated_count})`
-                    : "بانتظار النشر"}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {savedRecs.length > 0 && (
-            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-              <h3 className="text-xs font-black text-white">سجل التوصيات المحفوظة ({savedRecs.length})</h3>
-              <div className="space-y-2">
-                {savedRecs.slice(0, 6).map((rec: any) => (
-                  <div key={rec.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-white">
-                        {rec.edited_title || rec.title_candidates_json?.[0]?.title || rec.topic_label}
-                      </span>
-                      {rec.opportunity_score !== null && (
-                        <span className="text-[10px] font-black text-[#C4FF00] font-display shrink-0">
-                          {rec.opportunity_score}/99
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => handleConvertSavedRec(rec.id)}
-                        disabled={actionBusyKey === `goal-${rec.id}`}
-                        className="flex-1 py-1.5 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black"
-                      >
-                        حوّل لخطة 🎯
-                      </button>
-                      <select
-                        value={rejectReasonById[rec.id] || "not_my_style"}
-                        onChange={(e) => setRejectReasonById((prev) => ({ ...prev, [rec.id]: e.target.value }))}
-                        className="bg-[#141414] border border-[#2A2A2A] rounded-xl px-2 py-1 text-[10px] text-[#9A9A9A]"
-                      >
-                        <option value="not_my_style">مش أسلوبي</option>
-                        <option value="already_covered">غطيته قبل كده</option>
-                        <option value="low_timing_fit">توقيت غير مناسب</option>
-                        <option value="too_difficult">صعب حالياً</option>
-                      </select>
-                      <button
-                        onClick={() => handleRejectSaved(rec.id)}
-                        disabled={actionBusyKey === `rej-${rec.id}`}
-                        className="px-3 py-1.5 rounded-xl bg-[#141414] border border-[#2A2A2A] text-[#9A9A9A] hover:text-white text-[11px] font-bold"
-                      >
-                        تجاهل
-                      </button>
-                    </div>
+        {/* ========================= 2. الأفكار والخطط الاستراتيجية ========================= */}
+        {activeTab === "research" && (
+          <div className="space-y-4">
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => switchTab("ledger")}
+                className="w-full vanta-hero-card px-3.5 py-3 flex items-center justify-between gap-2 text-right"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-[10px] bg-[#C4FF00]/15 text-[#C4FF00] flex items-center justify-center shrink-0">
+                    <Link2 className="w-4 h-4" />
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-[#FFFFFF] truncate">
+                      عندك <bdi>{pendingCount}</bdi> فيديو بانتظار تأكيد المطابقة
+                    </p>
+                    <p className="text-[11px] font-semibold text-[#9A9A9A]">
+                      اربطهم عشان VANTA يقيس النتيجة الفعلية بعد 7 أيام
+                    </p>
+                  </div>
+                </div>
+                <Badge tone="volt">مراجعة</Badge>
+              </button>
+            )}
 
-          {researchData && (
-            <div className="space-y-4">
-              {researchData.suggestions?.length > 0 && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <h3 className="text-xs font-black text-white flex items-center gap-1.5">
-                    <TrendingUp className="w-4 h-4 text-[#C4FF00]" />
-                    <span>عمليات بحث الجمهور الآن</span>
-                  </h3>
+            <Card className="space-y-3">
+              <SectionHeader
+                icon={<Search className="w-4 h-4" />}
+                title="ابحث عن فرصة محتوى"
+                subtitle="يحسب الطلب والفجوة في العرض ويطلعلك خطط جاهزة بزوايا مختلفة"
+              />
+
+              <form onSubmit={(e) => handleResearch(e)} className="space-y-2.5">
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    placeholder="اكتب موضوع أو مجال (مثال: برمجة، طبخ، عقارات)"
+                    className="clean-input w-full h-[46px] pr-3.5 pl-10 text-[13px] font-semibold"
+                  />
+                  <Search className="w-4 h-4 text-[#C4FF00] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="المنطقة"
+                    value={region}
+                    onChange={(e) => setRegion(e.target.value)}
+                    className="clean-input h-[42px] px-3 text-[12px] font-bold"
+                  >
+                    <option value="EG">مصر (EG)</option>
+                    <option value="SA">السعودية (SA)</option>
+                    <option value="AE">الإمارات (AE)</option>
+                    <option value="US">أمريكا (US)</option>
+                    <option value="GLOBAL">عالمي</option>
+                  </select>
+
+                  <select
+                    aria-label="الصيغة"
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value)}
+                    className="clean-input h-[42px] px-3 text-[12px] font-bold"
+                  >
+                    <option value="all">كل الصيغ</option>
+                    <option value="shorts">شورتس / ريلز</option>
+                    <option value="long">فيديو طويل</option>
+                  </select>
+                </div>
+
+                <PrimaryButton type="submit" loading={loadingResearch}>
+                  <Sparkles className="w-4 h-4" />
+                  <span>حلّل الفرصة وولّد الخطط</span>
+                </PrimaryButton>
+              </form>
+
+              {!researchData && (
+                <div className="pt-1 space-y-1.5">
+                  <span className="text-[11px] font-semibold text-[#8A8A8A] block">ابدأ ببحث سريع:</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {researchData.suggestions.map((s: string, i: number) => (
+                    {STARTER_TOPICS.map((topic) => (
                       <button
-                        key={i}
-                        onClick={() => handleResearch(undefined, s)}
-                        className="text-[11px] font-bold bg-[#0B0B0B] border border-[#2E2E2E] hover:border-[#C4FF00] text-white px-3 py-1.5 rounded-full"
+                        key={topic}
+                        type="button"
+                        onClick={() => handleResearch(undefined, topic)}
+                        className="min-h-[32px] px-3 rounded-[999px] bg-[#0B0B0B] border border-[#262626] hover:border-[#C4FF00]/60 text-[11px] font-semibold text-[#D6D6D6] transition-colors"
                       >
-                        🔍 {s}
+                        {topic}
                       </button>
                     ))}
                   </div>
                 </div>
               )}
+            </Card>
 
-              {/* 0. تحليل الفرصة والخطط الإستراتيجية (Phase 4) */}
-              {researchData.opportunity && (
-                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-white">تقييم الفرصة الخوارزمي</span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-black bg-[#C4FF00] text-[#050505] px-2.5 py-0.5 rounded-full font-display">
-                        {researchData.opportunity.opportunity_score}/99
-                      </span>
-                      <span className="text-[10px] font-bold bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A] px-2 py-0.5 rounded-full">
-                        ثقة {researchData.opportunity.confidence_score}%
-                      </span>
-                    </div>
-                  </div>
-                  {researchData.opportunity.reasons?.length > 0 && (
-                    <ul className="space-y-1 text-[11px] text-[#E0E0E0]">
-                      {researchData.opportunity.reasons.map((r: string, idx: number) => (
-                        <li key={idx}>• {r}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-
-              {researchData.strategy_briefs?.length > 0 ? (
-                <div className="space-y-3">
-                  {researchData.strategy_briefs.map((brief: any, idx: number) => (
-                    <div key={idx} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2.5 py-1 rounded-full">
-                            {brief.angle_label}
-                          </span>
-                          <span className="text-[10px] font-bold bg-[#0B0B0B] border border-[#2A2A2A] text-white px-2 py-1 rounded-full">
-                            {brief.duration_bucket}
-                          </span>
-                          {brief.novelty_status === "fresh_angle" && (
-                            <span className="text-[10px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-1 rounded-full">
-                              زاوية جديدة
-                            </span>
+            {researchData && (
+              <div className="space-y-4 animate-rise">
+                {/* 1. تحليل الفرصة الرباعي (Demand-Gated Opportunity — Phase 4) */}
+                {opp && (
+                  <section className="vanta-hero-card p-4 space-y-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={opp.demand_gated ? "amber" : "volt"}>
+                            {opp.demand_gated ? "محكوم بالطلب" : "فرصة نشطة"}
+                          </Badge>
+                          <Badge tone="neutral">ثقة {opp.confidence_score}%</Badge>
+                          {researchData.filtered_duplicates_count > 0 && (
+                            <Badge tone="sky">
+                              تم استبعاد {researchData.filtered_duplicates_count} مكرر
+                            </Badge>
                           )}
                         </div>
-                        <span className="text-xs font-black text-[#C4FF00] font-display shrink-0">
-                          فرصة {brief.opportunity_score}
-                        </span>
+                        <h3 className="text-[15px] font-bold text-[#FFFFFF]">
+                          تقييم الفرصة لموضوع «{researchData.keyword}»
+                        </h3>
                       </div>
-                      <h4 className="text-sm font-black text-white">{brief.primary_title}</h4>
-                      <p className="text-xs text-[#9A9A9A] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3">
-                        🎙️ {brief.hook_pattern}
-                      </p>
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          onClick={() => handleSaveBrief(brief)}
-                          disabled={actionBusyKey === `save-${brief.angle_tag}-${brief.primary_title}`}
-                          className="py-2.5 rounded-xl bg-[#0B0B0B] border border-[#2E2E2E] hover:border-[#C4FF00] text-white font-black text-xs"
-                        >
-                          حفظ ⭐
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleConvertIdea({
-                              id: idx + 1,
-                              title: brief.primary_title,
-                              format: brief.target_format === "short" ? "shorts" : "long",
-                            })
-                          }
-                          className="col-span-2 py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-1.5"
-                        >
-                          <Target className="w-4 h-4 stroke-[2.5]" />
-                          <span>حوّل لخطة 🎯</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {researchData.ideas?.map((idea: any) => (
-                    <div key={idea.id} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2.5 py-1 rounded-full">
-                          {idea.framework}
-                        </span>
-                        <span className="text-xs font-black text-[#C4FF00] font-display">CTR {idea.ctr_score}/99</span>
-                      </div>
-                      <h4 className="text-sm font-black text-white">{idea.title}</h4>
-                      <p className="text-xs text-[#9A9A9A] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3">
-                        🎙️ {idea.hook}
-                      </p>
-                      <button
-                        onClick={() => handleConvertIdea(idea)}
-                        disabled={convertingId === idea.id}
-                        className="w-full py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-1.5"
-                      >
-                        <Target className="w-4 h-4 stroke-[2.5]" />
-                        <span>{convertingId === idea.id ? "جاري التحويل..." : "حوّلها لهدف في أهدافي 🎯"}</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
 
-              {researchData.videos?.length > 0 && (
+                      <RingGauge
+                        value={Number(opp.opportunity_score || 0)}
+                        max={99}
+                        size={64}
+                        strokeWidth={6}
+                        color={Number(opp.opportunity_score) >= 68 ? "#C4FF00" : "#F99C00"}
+                        label={String(Math.round(Number(opp.opportunity_score || 0)))}
+                        sublabel="/ 99"
+                      />
+                    </div>
+
+                    {researchData.stats && (
+                      <div className="grid grid-cols-3 gap-2">
+                        <MetricTile
+                          label="فيديوهات"
+                          value={formatNumber(researchData.stats.videos_analyzed || 0)}
+                        />
+                        <MetricTile
+                          label="متوسط مشاهدة"
+                          value={formatNumber(researchData.stats.avg_views || 0)}
+                          accent
+                        />
+                        <MetricTile
+                          label="التفاعل"
+                          value={
+                            researchData.stats.avg_engagement !== undefined
+                              ? `${researchData.stats.avg_engagement}%`
+                              : "—"
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {breakdown && (
+                      <div className="space-y-2 pt-0.5">
+                        <BarRow
+                          label="حجم الطلب والبحث (Demand)"
+                          value={Number(breakdown.demand || 0)}
+                          color="#C4FF00"
+                        />
+                        <BarRow
+                          label="زخم الفيديوهات الصاعدة (Breakout)"
+                          value={Number(breakdown.breakout || 0)}
+                          color="#38BDF8"
+                        />
+                        <BarRow
+                          label="فجوة قلة المنافسة (Supply Gap)"
+                          value={Number(breakdown.supply_gap || 0)}
+                          color="#00BB7F"
+                        />
+                        <BarRow
+                          label="مناسبتها لقناتك (Channel Gap)"
+                          value={Number(breakdown.channel_gap || 0)}
+                          color="#F99C00"
+                        />
+                      </div>
+                    )}
+
+                    {opp.reasons?.length > 0 && (
+                      <ul className="space-y-1 pt-1 border-t border-[#262626] text-[12px] text-[#D8D8D8]">
+                        {opp.reasons.map((r: string, idx: number) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span className="text-[#C4FF00] mt-0.5">•</span>
+                            <span>{r}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+
+                {/* 2. عمليات بحث الجمهور الآن */}
+                {researchData.suggestions?.length > 0 && (
+                  <Card className="space-y-2.5">
+                    <SectionHeader
+                      icon={<TrendingUp className="w-4 h-4" />}
+                      title="عمليات بحث الجمهور الآن"
+                      subtitle="اضغط على أي عبارة لتحليلها مباشرة"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {researchData.suggestions.map((s: string, i: number) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => handleResearch(undefined, s)}
+                          className="min-h-[34px] text-[12px] font-semibold bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[#FFFFFF] px-3 rounded-[999px] transition-colors"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+
+                {/* 3. خطط المحتوى الاستراتيجية (Strategy Briefs) */}
+                {researchData.strategy_briefs?.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <h3 className="text-[14px] font-bold text-[#FFFFFF]">
+                        خطط المحتوى المقترحة ({researchData.strategy_briefs.length})
+                      </h3>
+                      <span className="text-[11px] font-semibold text-[#9A9A9A]">
+                        مرتّبة بالأعلى أولوية
+                      </span>
+                    </div>
+                    {researchData.strategy_briefs.map((brief: any, idx: number) => (
+                      <StrategyBriefCard
+                        key={`${brief.angle_tag}-${idx}`}
+                        brief={brief}
+                        saving={actionBusyKey === `save-${brief.angle_tag}-${brief.primary_title}`}
+                        converting={convertingKey === `brief-${idx}`}
+                        saved={Boolean(savedTitleKeys[brief.primary_title])}
+                        onSave={() => handleSaveBrief(brief)}
+                        onConvert={() =>
+                          handleConvertIdea(`brief-${idx}`, brief.primary_title, brief.target_format)
+                        }
+                        onCopyTitle={() => showToast("تم نسخ العنوان")}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  researchData.ideas?.length > 0 && (
+                    <div className="space-y-3">
+                      {researchData.ideas.map((idea: any) => (
+                        <article key={idea.id} className="vanta-surface-card p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge tone="volt">{idea.framework}</Badge>
+                            <bdi className="text-[12px] font-black text-[#C4FF00] font-display">
+                              CTR {idea.ctr_score}/99
+                            </bdi>
+                          </div>
+                          <h4 className="text-[14px] font-bold text-[#FFFFFF]">{idea.title}</h4>
+                          <p className="text-[12px] text-[#BDBDBD] bg-[#0B0B0B] border border-[#242424] rounded-[10px] p-3">
+                            {idea.hook}
+                          </p>
+                          <PrimaryButton
+                            loading={convertingKey === `idea-${idea.id}`}
+                            onClick={() =>
+                              handleConvertIdea(`idea-${idea.id}`, idea.title, idea.format)
+                            }
+                          >
+                            <Target className="w-4 h-4 stroke-[2.5]" />
+                            <span>حوّلها لهدف في خطتي</span>
+                          </PrimaryButton>
+                        </article>
+                      ))}
+                    </div>
+                  )
+                )}
+
+                {/* 4. الفيديوهات المتفوقة (Outliers) */}
+                {researchData.videos?.length > 0 && (
+                  <Card className="space-y-3">
+                    <SectionHeader
+                      icon={<Flame className="w-4 h-4" />}
+                      title="فيديوهات متفوقة (Outliers)"
+                      subtitle="فيديوهات حققت أضعاف متوسط قناتها في نفس الموضوع"
+                    />
+                    <div className="space-y-2">
+                      {researchData.videos.map((v: any) => (
+                        <a
+                          key={v.id}
+                          href={v.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block rounded-[12px] bg-[#0B0B0B] border border-[#242424] hover:border-[#C4FF00]/60 p-3 space-y-1.5 transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="text-[13px] font-bold text-[#FFFFFF] leading-snug">
+                              {v.title}
+                            </h4>
+                            <Badge tone="volt" className="font-display">
+                              {v.outlier_ratio}x
+                            </Badge>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-[#9A9A9A]">
+                            <span className="truncate">{v.channel_title}</span>
+                            <span className="flex items-center gap-1 shrink-0 font-display text-[#D8D8D8]">
+                              <Eye className="w-3 h-3 text-[#C4FF00]" />
+                              <bdi>{formatNumber(v.views)}</bdi>
+                              <ExternalLink className="w-3 h-3 text-[#777777] mr-1" />
+                            </span>
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================= 3. سجل الأفكار والنتائج (Phase 5) ========================= */}
+        {activeTab === "ledger" && (
+          <RecommendationsLedger
+            activeStatus={recStatus}
+            onStatusChange={handleRecStatusChange}
+            recommendations={recsList}
+            feedbackSummary={feedbackSummary}
+            busyKey={actionBusyKey}
+            scanning={scanningMatches}
+            onScanMatches={handleScanMatches}
+            onConfirmMatch={handleConfirmMatch}
+            onDismissMatch={handleDismissMatch}
+            onConvertRec={handleConvertSavedRec}
+            onRejectRec={handleRejectRec}
+          />
+        )}
+
+        {/* ========================= 4. فاحص القنوات ========================= */}
+        {activeTab === "channel" && (
+          <div className="space-y-4">
+            <Card className="space-y-3">
+              <SectionHeader
+                icon={<Video className="w-4 h-4" />}
+                title="افحص أي قناة يوتيوب"
+                subtitle="اسحب أرقام المشتركين ومتوسط آخر 10 فيديوهات بدون تخمين"
+              />
+              <form onSubmit={handleAnalyzeChannel} className="space-y-2.5">
+                <input
+                  type="text"
+                  required
+                  value={channelInput}
+                  onChange={(e) => setChannelInput(e.target.value)}
+                  placeholder="@handle أو رابط القناة"
+                  className="clean-input w-full h-[46px] px-3.5 text-[13px] font-semibold"
+                  dir="ltr"
+                />
+                <PrimaryButton type="submit" loading={loadingChannel}>
+                  <Video className="w-4 h-4" />
+                  <span>اسحب أرقام القناة</span>
+                </PrimaryButton>
+              </form>
+            </Card>
+
+            {channelError && (
+              <div className="rounded-[12px] bg-[#FF2357]/12 border border-[#FF2357]/35 text-[#FB7185] p-3 text-[12px] font-bold text-center">
+                {channelError}
+              </div>
+            )}
+
+            {channelData ? (
+              <div className="space-y-3 animate-rise">
+                <section className="vanta-hero-card p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[15px] font-bold text-[#FFFFFF] truncate">
+                      {channelData.channel?.title || channelInput}
+                    </h3>
+                    <Badge tone="volt">تحليل عام</Badge>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <MetricTile
+                      label="المشتركين"
+                      value={
+                        channelData.channel?.subscribers !== null &&
+                        channelData.channel?.subscribers !== undefined
+                          ? formatNumber(channelData.channel.subscribers)
+                          : "—"
+                      }
+                    />
+                    <MetricTile
+                      label="متوسط آخر 10"
+                      value={formatNumber(channelData.channel?.avg_recent_views ?? 0)}
+                      accent
+                    />
+                    <MetricTile
+                      label="الفيديوهات"
+                      value={formatNumber(channelData.channel?.video_count ?? 0)}
+                    />
+                  </div>
+                </section>
+
                 <div className="space-y-2">
-                  <h3 className="text-xs font-black text-white flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-[#C4FF00]" />
-                    <span>فيديوهات متفوقة (Outliers)</span>
-                  </h3>
-                  {researchData.videos.map((v: any) => (
+                  {channelData.videos?.map((v: any) => (
                     <a
                       key={v.id}
                       href={v.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="block bg-[#141414] border border-[#2A2A2A] hover:border-[#C4FF00] rounded-2xl p-3.5 space-y-1"
+                      className="block vanta-surface-card hover:border-[#C4FF00]/60 p-3.5 space-y-1.5 transition-colors"
                     >
-                      <div className="flex justify-between items-start gap-2">
-                        <h4 className="text-xs font-black text-white">{v.title}</h4>
-                        <span className="text-[10px] font-black bg-[#C4FF00] text-[#050505] px-2 py-0.5 rounded-full font-display">
-                          {v.outlier_ratio}x
+                      <h5 className="text-[13px] font-bold text-[#FFFFFF] leading-snug">{v.title}</h5>
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#9A9A9A]">
+                        <span>{v.published_at}</span>
+                        <span className="text-[#C4FF00] flex items-center gap-1 font-display">
+                          <Eye className="w-3.5 h-3.5" />
+                          <bdi>{formatNumber(v.views)}</bdi>
                         </span>
                       </div>
-                      <p className="text-[10px] text-[#9A9A9A]">
-                        {v.channel_title} · {v.views.toLocaleString("en-US")} مشاهدة
-                      </p>
                     </a>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 2. فحص قناة */}
-      {activeTab === "channel" && (
-        <div className="space-y-4">
-          {oauthAnalytics?.analytics_summary && (
-            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black text-white">تحليلات يوتيوب الرسمية (CTR / AVD)</h3>
-                <Link href="/account" className="text-[10px] font-black text-[#C4FF00] hover:underline">
-                  إدارة الربط
-                </Link>
               </div>
-              {oauthAnalytics.analytics_summary.videos_count > 0 ? (
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                    <span className="text-[9px] text-[#9A9A9A] block">Impressions</span>
-                    <span className="text-xs font-black text-white font-display">
-                      {Number(oauthAnalytics.analytics_summary.total_impressions || 0).toLocaleString("en-US")}
-                    </span>
-                  </div>
-                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                    <span className="text-[9px] text-[#9A9A9A] block">متوسط CTR</span>
-                    <span className="text-xs font-black text-[#C4FF00] font-display">
-                      {oauthAnalytics.analytics_summary.avg_ctr !== null ? `${oauthAnalytics.analytics_summary.avg_ctr}%` : "—"}
-                    </span>
-                  </div>
-                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                    <span className="text-[9px] text-[#9A9A9A] block">متوسط المشاهدة</span>
-                    <span className="text-xs font-black text-white font-display">
-                      {oauthAnalytics.analytics_summary.avg_watch_sec !== null ? `${oauthAnalytics.analytics_summary.avg_watch_sec}ث` : "—"}
-                    </span>
-                  </div>
+            ) : (
+              !channelError && (
+                <EmptyState
+                  icon={<Video className="w-8 h-8" />}
+                  title="حلّل قناتك أو أي منافس"
+                  description="اكتب اسم القناة بصيغة @handle لمشاهدة الأرقام وأحدث الفيديوهات فوراً."
+                />
+              )
+            )}
+          </div>
+        )}
+
+        {/* ========================= 5. مقيّم العناوين ========================= */}
+        {activeTab === "scorer" && (
+          <div className="space-y-4">
+            <Card className="space-y-3">
+              <SectionHeader
+                icon={<BarChart2 className="w-4 h-4" />}
+                title="مقيّم قوة العنوان (CTR)"
+                subtitle="اختبر عنوان الفيديو قبل النشر وشوف نقط القوة والضعف"
+              />
+              <form onSubmit={handleScoreTitle} className="space-y-2.5">
+                <input
+                  type="text"
+                  required
+                  value={titleInput}
+                  onChange={(e) => setTitleInput(e.target.value)}
+                  placeholder="اكتب عنوان الفيديو هنا..."
+                  className="clean-input w-full h-[46px] px-3.5 text-[13px] font-semibold"
+                />
+                <PrimaryButton type="submit" loading={scoringTitle}>
+                  <BarChart2 className="w-4 h-4" />
+                  <span>قيّم العنوان الآن</span>
+                </PrimaryButton>
+              </form>
+            </Card>
+
+            {titleScoreData && (
+              <section className="vanta-hero-card p-5 space-y-4 animate-rise">
+                <div className="flex flex-col items-center gap-2 text-center">
+                  <RingGauge
+                    value={Number(titleScoreData.score || 0)}
+                    max={99}
+                    size={96}
+                    strokeWidth={8}
+                    color={
+                      Number(titleScoreData.score) >= 75
+                        ? "#C4FF00"
+                        : Number(titleScoreData.score) >= 50
+                          ? "#F99C00"
+                          : "#FF2357"
+                    }
+                    label={String(titleScoreData.score)}
+                    sublabel="/ 99"
+                  />
+                  <Badge
+                    tone={
+                      Number(titleScoreData.score) >= 75
+                        ? "volt"
+                        : Number(titleScoreData.score) >= 50
+                          ? "amber"
+                          : "rose"
+                    }
+                  >
+                    {Number(titleScoreData.score) >= 75
+                      ? "عنوان قوي وجاهز للنشر"
+                      : Number(titleScoreData.score) >= 50
+                        ? "جيد — يمكن تقويته"
+                        : "محتاج إعادة صياغة أقوى"}
+                  </Badge>
                 </div>
-              ) : (
-                <p className="text-[11px] text-[#9A9A9A]">
-                  اربط قناتك عبر OAuth في صفحة حسابي لعرض بيانات Impressions وCTR ومتوسط وقت المشاهدة الرسمية.
-                </p>
-              )}
-            </div>
-          )}
-          {crossPlatformProfile?.buckets?.length > 0 && (
-            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-              <h3 className="text-xs font-black text-white">مقارنة الأداء عبر المنصات (Z_bucket)</h3>
-              <div className="space-y-2">
-                {crossPlatformProfile.buckets.map((b: any) => (
-                  <div key={b.bucket} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-black text-white uppercase">{b.platform} · {b.format}</span>
-                      <span className="text-[10px] text-[#9A9A9A] block">{b.metric_semantics} ({b.sample_size} منشور)</span>
-                    </div>
-                    <div className="text-left font-display">
-                      <span className="text-[#C4FF00] font-black block">{Number(b.median_views).toLocaleString("en-US")} وسيط</span>
-                      <span className="text-[10px] text-[#9A9A9A]">أعلى Z={b.top_z_bucket}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
-          {brandFit?.verticals?.length > 0 && (
-            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-black text-white">الجاهزية التجارية والبراندات (Brand Fit)</h3>
-                <span className="text-[10px] font-black bg-[#0B0B0B] border border-[#2A2A2A] text-[#C4FF00] px-2 py-0.5 rounded-full">
-                  {brandFit.commercial_tier} · ثقة {brandFit.confidence_score}%
-                </span>
-              </div>
-              <p className="text-[10px] text-[#9A9A9A]">{brandFit.disclaimer}</p>
-              <div className="space-y-1.5">
-                {brandFit.verticals.slice(0, 3).map((v: any) => (
-                  <div key={v.vertical_slug} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5 flex items-center justify-between text-xs">
-                    <span className="font-bold text-white">{v.name_ar}</span>
-                    <span className="font-black text-[#C4FF00] font-display">{v.fit_score}/99</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {predictions && (
-            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-              <h3 className="text-xs font-black text-white">معايرة القمع والتنبؤات المحكومة بالأدلة</h3>
-              {predictions.funnel_attribution?.diagnosis && (
-                <p className="text-[11px] text-[#E0E0E0] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5">
-                  {predictions.funnel_attribution.diagnosis}
-                </p>
-              )}
-              {predictions.best_time?.status === "active" && predictions.best_time?.best_window ? (
-                <div className="bg-[#0B0B0B] border border-[#C4FF00]/40 rounded-2xl p-2.5 text-xs">
-                  <span className="text-[#C4FF00] font-black block">
-                    أفضل نافذة نشر موثقة: {predictions.best_time.best_window.day_ar} — {predictions.best_time.best_window.block_ar}
-                  </span>
-                </div>
-              ) : (
-                predictions.gates?.best_time && (
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[10px] text-[#9A9A9A]">
-                      <span>{predictions.gates.best_time.progress_label}</span>
-                      <span className="font-display">{predictions.gates.best_time.progress_pct}%</span>
-                    </div>
-                    <div className="h-1.5 bg-[#0B0B0B] rounded-full overflow-hidden">
+                {titleScoreData.reasons?.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-[#262626]">
+                    {titleScoreData.reasons.map((r: string, i: number) => (
                       <div
-                        className="h-full bg-[#C4FF00]"
-                        style={{ width: `${predictions.gates.best_time.progress_pct}%` }}
-                      />
-                    </div>
+                        key={i}
+                        className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] px-3 py-2 flex items-start gap-2 text-[12px] font-semibold text-[#EDEDED]"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#C4FF00] shrink-0 mt-0.5" />
+                        <span>{r}</span>
+                      </div>
+                    ))}
                   </div>
-                )
-              )}
-            </div>
-          )}
+                )}
+              </section>
+            )}
+          </div>
+        )}
 
-          {activeAds?.eligible_campaigns?.length > 0 && (
-            <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
-              <h3 className="text-xs font-black text-[#C4FF00]">فرص إعلانية نشطة ومؤهلة لقناتك 📢</h3>
-              <div className="space-y-2">
-                {activeAds.eligible_campaigns.map((camp: any) => (
-                  <div key={camp.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-white">{camp.brand_name} — {camp.campaign_title}</span>
-                      <span className="text-[10px] font-black text-[#C4FF00] font-display shrink-0">{camp.payout_display}</span>
-                    </div>
-                    <p className="text-[10px] text-[#9A9A9A]">
-                      الحد الأدنى المستقر: {Number(camp.min_p25_views).toLocaleString("en-US")} مشاهدة · {camp.source_provider}
-                    </p>
+        {/* ========================= 6. ملخص المذاكرة والكورسات ========================= */}
+        {activeTab === "study" && (
+          <div className="space-y-4">
+            <Card className="space-y-3">
+              <SectionHeader
+                icon={<BookOpen className="w-4 h-4" />}
+                title="ملخص الدروس والمراجعة المتباعدة"
+                subtitle="استخرج أهم النقاط وجدول مراجعة (3 / 7 / 21 يوم) في خطتك"
+              />
+              <form onSubmit={handleSummarize} className="space-y-2.5">
+                <input
+                  type="text"
+                  value={videoUrl}
+                  onChange={(e) => setVideoUrl(e.target.value)}
+                  placeholder="رابط فيديو الكورس على YouTube..."
+                  className="clean-input w-full h-[46px] px-3.5 text-[13px] font-semibold"
+                  dir="ltr"
+                />
+                <textarea
+                  rows={4}
+                  value={rawNotes}
+                  onChange={(e) => setRawNotes(e.target.value)}
+                  placeholder="أو الصق ملاحظات الدرس لاستخراج أهم النقاط..."
+                  className="clean-input w-full p-3.5 text-[13px] font-medium"
+                />
+                <PrimaryButton type="submit" loading={summarizing}>
+                  <BookOpen className="w-4 h-4" />
+                  <span>لخّص الدرس الآن</span>
+                </PrimaryButton>
+              </form>
+            </Card>
+
+            {studyResult && (
+              <section className="vanta-hero-card p-4 space-y-3.5 animate-rise">
+                <h3 className="text-[15px] font-bold text-[#FFFFFF]">{studyResult.title}</h3>
+
+                {studyResult.chapters?.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-[#262626]">
+                    <span className="text-[12px] font-bold text-[#C4FF00] block">فصول الفيديو</span>
+                    {studyResult.chapters.map((ch: any, idx: number) => (
+                      <div
+                        key={idx}
+                        className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] px-3 py-2 text-[12px] flex items-center gap-2.5 text-[#E5E5E5]"
+                      >
+                        <bdi className="text-[#C4FF00] font-display font-bold shrink-0">
+                          {ch.time}
+                        </bdi>
+                        <span>{ch.title}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                )}
 
-          <form onSubmit={handleAnalyzeChannel} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-            <input
-              type="text"
-              required
-              value={channelInput}
-              onChange={(e) => setChannelInput(e.target.value)}
-              placeholder="@handle أو رابط القناة"
-              className="clean-input w-full px-4 py-3 text-xs font-bold"
-              dir="ltr"
-            />
-            <button type="submit" disabled={loadingChannel} className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
-              <Video className="w-4 h-4" />
-              <span>{loadingChannel ? "جاري السحب..." : "اسحب أرقام القناة 📊"}</span>
-            </button>
-          </form>
-
-          {channelError && (
-            <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold text-center">
-              {channelError}
-            </div>
-          )}
-
-          {channelData && (
-            <div className="space-y-3">
-              <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-4 grid grid-cols-3 gap-2 text-center">
-                <div>
-                  <span className="text-[10px] text-[#9A9A9A] block">المشتركين</span>
-                  <span className="text-sm font-black text-white font-display">
-                    {channelData.channel?.subscribers !== null ? channelData.channel.subscribers.toLocaleString("en-US") : "—"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#9A9A9A] block">متوسط آخر 10</span>
-                  <span className="text-sm font-black text-[#C4FF00] font-display">
-                    {(channelData.channel?.avg_recent_views ?? 0).toLocaleString("en-US")}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#9A9A9A] block">الفيديوهات</span>
-                  <span className="text-sm font-black text-white font-display">{channelData.channel?.video_count ?? 0}</span>
-                </div>
-              </div>
-
-              {channelData.videos?.map((v: any) => (
-                <a
-                  key={v.id}
-                  href={v.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block bg-[#141414] border border-[#2A2A2A] hover:border-[#C4FF00] rounded-2xl p-3.5 space-y-1"
-                >
-                  <h5 className="text-xs font-bold text-white">{v.title}</h5>
-                  <div className="flex items-center justify-between text-[10px] text-[#9A9A9A]">
-                    <span>{v.published_at}</span>
-                    <span className="text-[#C4FF00] flex items-center gap-1 font-display">
-                      <Eye className="w-3 h-3" /> {v.views.toLocaleString("en-US")}
-                    </span>
+                {studyResult.key_points?.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-[#262626]">
+                    <span className="text-[12px] font-bold text-[#C4FF00] block">أهم النقاط</span>
+                    {studyResult.key_points.map((pt: string, idx: number) => (
+                      <div
+                        key={idx}
+                        className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] p-2.5 text-[12px] text-[#FFFFFF] flex items-start gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#C4FF00] shrink-0 mt-0.5" />
+                        <span>{pt}</span>
+                      </div>
+                    ))}
                   </div>
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+                )}
 
-      {/* 3. مقيّم العناوين */}
-      {activeTab === "scorer" && (
-        <div className="space-y-4">
-          <form onSubmit={handleScoreTitle} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-            <input
-              type="text"
-              required
-              value={titleInput}
-              onChange={(e) => setTitleInput(e.target.value)}
-              placeholder="اكتب عنوان الفيديو لقياس قوته قبل النشر..."
-              className="clean-input w-full px-4 py-3 text-sm font-bold"
-            />
-            <button type="submit" className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
-              <BarChart2 className="w-4 h-4" />
-              <span>احسب قوة العنوان 🎯</span>
-            </button>
-          </form>
-
-          {titleScoreData && (
-            <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-5 space-y-3 text-center">
-              <p className="text-5xl font-black text-[#C4FF00] font-display">
-                {titleScoreData.score}
-                <span className="text-lg text-[#9A9A9A]">/99</span>
-              </p>
-              <div className="space-y-1.5 text-right">
-                {titleScoreData.reasons?.map((r: string, i: number) => (
-                  <p key={i} className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#C4FF00] shrink-0" />
-                    <span>{r}</span>
-                  </p>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 4. ملخص فيديو المذاكرة والتكرار المتباعد */}
-      {activeTab === "study" && (
-        <div className="space-y-4">
-          <form onSubmit={handleSummarize} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-            <input
-              type="text"
-              value={videoUrl}
-              onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="رابط فيديو الكورس على YouTube..."
-              className="clean-input w-full px-3.5 py-3 text-xs font-bold"
-              dir="ltr"
-            />
-            <textarea
-              rows={3}
-              value={rawNotes}
-              onChange={(e) => setRawNotes(e.target.value)}
-              placeholder="أو الصق ملاحظات الدرس لاستخراج أهم النقاط..."
-              className="clean-input w-full px-3.5 py-2.5 text-xs font-medium"
-            />
-            <button type="submit" disabled={summarizing} className="btn-primary-orange w-full py-3 text-xs flex items-center justify-center gap-2">
-              <BookOpen className="w-4 h-4" />
-              <span>{summarizing ? "جاري التلخيص..." : "لخّص الدرس الآن 📚"}</span>
-            </button>
-          </form>
-
-          {studyResult && (
-            <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-4 space-y-3">
-              <h3 className="text-sm font-black text-white">{studyResult.title}</h3>
-              {studyResult.chapters?.length > 0 && (
-                <div className="space-y-1 pt-2 border-t border-[#242424]">
-                  <h4 className="text-xs font-black text-[#C4FF00]">📌 فصول الفيديو:</h4>
-                  {studyResult.chapters.map((ch: any, idx: number) => (
-                    <div key={idx} className="text-xs flex items-center gap-2 text-[#E0E0E0]">
-                      <span className="text-[#C4FF00] font-display font-bold">{ch.time}</span>
-                      <span>{ch.title}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="space-y-2 pt-2 border-t border-[#242424]">
-                <h4 className="text-xs font-black text-[#C4FF00]">📝 أهم النقاط:</h4>
-                {studyResult.key_points?.map((pt: string, idx: number) => (
-                  <div key={idx} className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2.5 text-xs text-white flex items-start gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#C4FF00] shrink-0 mt-0.5" />
-                    <span>{pt}</span>
-                  </div>
-                ))}
-              </div>
-              <button
-                onClick={handleScheduleReview}
-                className="w-full py-3 rounded-2xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-2"
-              >
-                <CalendarClock className="w-4 h-4" />
-                <span>جدول مراجعة الدرس (3، 7، 21 يوم) في مهامي 🧠</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+                <PrimaryButton onClick={handleScheduleReview}>
+                  <CalendarClock className="w-4 h-4" />
+                  <span>جدول مراجعة (3، 7، 21 يوم) في مهامي</span>
+                </PrimaryButton>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
     </div>
+  );
+}
+
+export default function SmartToolsHubPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#050505] text-[#FFFFFF] flex items-center justify-center">
+          <div className="w-7 h-7 border-2 border-[#2A2A2A] border-t-[#C4FF00] rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <StudioHubContent />
+    </Suspense>
   );
 }

@@ -591,20 +591,26 @@ export default function PlanPage() {
                     </p>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-3 gap-2 pt-1">
                     <Link
                       href="/goals/copilot"
-                      className="min-h-[44px] px-3 rounded-[8px] border border-[#3A3A3A] text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center gap-1.5"
+                      className="min-h-[44px] px-2 rounded-[10px] border border-[#3A3A3A] hover:border-[#C4FF00]/60 text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center gap-1 transition-colors"
                     >
-                      <Bot className="w-4 h-4 text-[#C4FF00]" />
-                      <span>لوحة مدير النمو</span>
+                      <Bot className="w-3.5 h-3.5 text-[#C4FF00] shrink-0" />
+                      <span>مدير النمو</span>
                     </Link>
                     <Link
-                      href="/goals/studio"
-                      className="min-h-[44px] px-3 rounded-[8px] border border-[#3A3A3A] text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center gap-1.5"
+                      href="/goals/studio?tab=intelligence"
+                      className="min-h-[44px] px-2 rounded-[10px] bg-[#C4FF00]/12 border border-[#C4FF00]/40 text-[12px] font-bold text-[#C4FF00] flex items-center justify-center gap-1 transition-colors"
                     >
-                      <Wrench className="w-4 h-4 text-[#C4FF00]" />
-                      <span>الأدوات والملخص</span>
+                      <span>ذكاء القناة</span>
+                    </Link>
+                    <Link
+                      href="/goals/studio?tab=research"
+                      className="min-h-[44px] px-2 rounded-[10px] border border-[#3A3A3A] hover:border-[#C4FF00]/60 text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center gap-1 transition-colors"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-[#C4FF00] shrink-0" />
+                      <span>الاستوديو</span>
                     </Link>
                   </div>
                 </Card>

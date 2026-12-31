@@ -1,23 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { copilotApi, getUser } from "@/lib/api";
-import GoalsSubNav from "@/components/GoalsSubNav";
+import { formatNumber } from "@/lib/formatters";
 import GrowthWorkspaceNav from "@/components/GrowthWorkspaceNav";
 import {
+  AppBar,
+  Badge,
+  Card,
+  EmptyState,
+  FormField,
+  MetricTile,
+  PrimaryButton,
+  ProgressBar,
+  RingGauge,
+  SectionHeader,
+  SegmentedControl,
+  Sheet,
+  Skeleton,
+  Toast,
+} from "@/components/ui";
+import {
+  BarChart2,
+  BookOpen,
   Bot,
+  BrainCircuit,
+  Dna,
+  HeartPulse,
   Plus,
+  Radar,
   RefreshCw,
+  Sparkles,
   Target,
   Trash2,
-  Zap,
-  Radar,
-  HeartPulse,
-  Dna,
-  Wallet,
   TrendingUp,
+  Video,
+  Wallet,
+  Zap,
 } from "lucide-react";
 
 const DOMAINS = [
@@ -30,14 +51,27 @@ const DOMAINS = [
 
 const OBJECTIVES: Record<string, { id: string; label: string }[]> = {
   content: [
-    { id: "subscribers", label: "زيادة المشتركين (Followers)" },
-    { id: "views", label: "زيادة المشاهدات (Views)" },
+    { id: "subscribers", label: "زيادة المشتركين" },
+    { id: "views", label: "زيادة المشاهدات" },
     { id: "engagement", label: "رفع التفاعل (%)" },
   ],
-  coding: [{ id: "commits", label: "عدد الـ Commits والتطوير" }],
+  coding: [{ id: "commits", label: "عدد الـ Commits" }],
   business: [{ id: "revenue", label: "صافي المبيعات / العملاء" }],
   study: [{ id: "lessons", label: "عدد الدروس / الساعات" }],
   finance: [{ id: "savings", label: "المبلغ المدخر (ج.م)" }],
+};
+
+const STATUS_BADGE_MAP: Record<string, { label: string; tone: "volt" | "emerald" | "amber" | "neutral" }> = {
+  completed: { label: "مكتمل", tone: "volt" },
+  ahead: { label: "سابق الخطة", tone: "volt" },
+  on_track: { label: "على المسار", tone: "emerald" },
+  behind: { label: "محتاج تسريع", tone: "amber" },
+};
+
+const CONFIDENCE_LABELS: Record<string, { label: string; tone: "emerald" | "sky" | "neutral" }> = {
+  high: { label: "ثقة عالية", tone: "emerald" },
+  medium: { label: "ثقة متوسطة", tone: "sky" },
+  low: { label: "عينة صغيرة", tone: "neutral" },
 };
 
 export default function GrowthCopilotPage() {
@@ -48,7 +82,8 @@ export default function GrowthCopilotPage() {
   const [detail, setDetail] = useState<any>(null);
   const [syncing, setSyncing] = useState(false);
   const [manualInput, setManualInput] = useState("");
-  const [showNewForm, setShowNewForm] = useState(false);
+  const [showNewSheet, setShowNewSheet] = useState(false);
+  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [campaignView, setCampaignView] = useState<"action" | "insights" | "tools">("action");
   const [toast, setToast] = useState("");
 
@@ -64,33 +99,36 @@ export default function GrowthCopilotPage() {
   const [durationDays, setDurationDays] = useState("30");
   const [creating, setCreating] = useState(false);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
-  };
+    setTimeout(() => setToast(""), 3200);
+  }, []);
 
-  const loadList = async (pickId?: number) => {
-    try {
-      if (!getUser()) {
-        router.push("/auth/login");
-        return;
+  const loadList = useCallback(
+    async (pickId?: number) => {
+      try {
+        if (!getUser()) {
+          router.push("/auth/login");
+          return;
+        }
+        const list = await copilotApi.getCampaigns();
+        setCampaigns(list || []);
+        const targetId = pickId ?? selectedId ?? list?.[0]?.campaign?.id ?? null;
+        if (targetId) {
+          setSelectedId(targetId);
+          const d = await copilotApi.getCampaignDetail(targetId);
+          setDetail(d);
+        } else {
+          setDetail(null);
+        }
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
       }
-      const list = await copilotApi.getCampaigns();
-      setCampaigns(list || []);
-      const targetId = pickId ?? selectedId ?? list?.[0]?.campaign?.id ?? null;
-      if (targetId) {
-        setSelectedId(targetId);
-        const d = await copilotApi.getCampaignDetail(targetId);
-        setDetail(d);
-      } else {
-        setDetail(null);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [router, selectedId]
+  );
 
   useEffect(() => {
     loadList();
@@ -111,10 +149,7 @@ export default function GrowthCopilotPage() {
     e.preventDefault();
     setCreating(true);
     try {
-      const competitors = [competitor1, competitor2, competitor3]
-        .map((c) => c.trim())
-        .filter(Boolean);
-
+      const competitors = [competitor1, competitor2, competitor3].map((c) => c.trim()).filter(Boolean);
       const res = await copilotApi.createCampaign({
         title: title.trim(),
         domain,
@@ -124,13 +159,13 @@ export default function GrowthCopilotPage() {
         target_gain: parseFloat(targetGain) || 1000,
         duration_days: parseInt(durationDays, 10) || 30,
       });
-      setShowNewForm(false);
+      setShowNewSheet(false);
       setTitle("");
       setSourceId("");
       setCompetitor1("");
       setCompetitor2("");
       setCompetitor3("");
-      showToast(res.message || "تم إطلاق الخطة 🚀");
+      showToast(res.message || "تم إطلاق خطة النمو");
       await loadList(res.data?.id);
     } catch (err: any) {
       showToast(err?.message || "تعذر إنشاء الخطة");
@@ -147,7 +182,7 @@ export default function GrowthCopilotPage() {
       const res = await copilotApi.syncCampaign(selectedId, val);
       setDetail(res.data);
       setManualInput("");
-      showToast(res.message || "تم التحديث ⚡");
+      showToast(res.message || "تم التحديث بنجاح");
     } catch (err: any) {
       showToast(err?.message || "تعذر المزامنة");
     } finally {
@@ -159,117 +194,655 @@ export default function GrowthCopilotPage() {
     if (!selectedId || !actionTitle) return;
     try {
       const res = await copilotApi.actionToGoal(selectedId, actionTitle);
-      showToast(res.message || "تمت الإضافة لمهام أهدافي 🎯");
+      showToast(res.message || "تمت الإضافة لمهام أهدافي");
     } catch (err: any) {
       showToast(err?.message || "حدث خطأ");
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm("هل تريد حذف خطة النمو هذه؟")) return;
-    await copilotApi.deleteCampaign(id);
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetId) return;
+    await copilotApi.deleteCampaign(deleteTargetId);
+    setDeleteTargetId(null);
     setSelectedId(null);
+    showToast("تم حذف الخطة");
     await loadList();
   };
 
   const currentDomainMeta = DOMAINS.find((d) => d.id === domain) || DOMAINS[0];
-
-  const statusBadgeMap: Record<string, { label: string; cls: string }> = {
-    completed: { label: "مكتمل 🏆", cls: "bg-[#C4FF00] text-[#050505]" },
-    ahead: { label: "سابق الخطة 🚀", cls: "bg-[#C4FF00]/20 text-[#C4FF00] border border-[#C4FF00]/40" },
-    on_track: { label: "على المسار ✅", cls: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" },
-    behind: { label: "تأخير — محتاج تسريع ⚡", cls: "bg-amber-500/15 text-amber-300 border border-amber-500/40" },
-  };
-
   const snapshots = detail?.campaign?.snapshots || [];
   const maxSnapVal = Math.max(1, ...snapshots.map((s: any) => Number(s.metric_value || 0)));
+  const minSnapVal = snapshots.length
+    ? Math.min(...snapshots.map((s: any) => Number(s.metric_value || 0)))
+    : 0;
+  const paceBadge = detail?.pace?.status_badge
+    ? STATUS_BADGE_MAP[detail.pace.status_badge] || { label: "نشط", tone: "neutral" as const }
+    : { label: "نشط", tone: "neutral" as const };
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white pb-28 px-4 pt-5 space-y-4 select-none">
-      {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#C4FF00] text-[#050505] px-4 py-2 rounded-full text-xs font-black shadow-[0_0_20px_rgba(196,255,0,0.4)]">
-          {toast}
-        </div>
-      )}
+    <div className="min-h-screen bg-[#050505] text-[#FFFFFF] pb-24">
+      <AppBar
+        title="مدير النمو"
+        subtitle="متابعة التارجت · تشخيص الفيديو · رادار المنافسين"
+        action={
+          <button
+            type="button"
+            onClick={() => setShowNewSheet(true)}
+            className="h-[36px] px-3 rounded-[10px] bg-[#C4FF00] hover:bg-[#D4FF33] text-[#050505] text-[12px] font-black flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-4 h-4 stroke-[2.75]" />
+            <span>خطة</span>
+          </button>
+        }
+      />
 
-      {/* الهيدر */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black mt-0.5">مدير النمو الذكي 🤖</h1>
-        </div>
+      <Toast message={toast} />
 
-        <button
-          onClick={() => setShowNewForm(!showNewForm)}
-          className="bg-[#C4FF00] text-[#050505] px-3.5 py-2.5 rounded-2xl font-black text-xs flex items-center gap-1"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>خطة جديدة</span>
-        </button>
+      <div className="p-4 space-y-4">
+        {/* مبدل واحد موحد */}
+        <GrowthWorkspaceNav activeDomain={detail?.campaign?.domain || null} />
+
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-[190px] w-full" />
+            <Skeleton className="h-[140px] w-full" />
+          </div>
+        ) : campaigns.length === 0 ? (
+          <EmptyState
+            icon={<Bot className="w-10 h-10 text-[#C4FF00]" />}
+            title="ابدأ أول خطة نمو ذكية"
+            description="حدد التارجت (مثلاً +1,000 مشترك أو 50 Commit أو 10,000 ج.م مبيعات) والمنافسين، وVANTA هيتابع الأرقام يومياً ويطلعلك خطة عمل واضحة."
+            actionLabel="أنشئ أول خطة"
+            onAction={() => setShowNewSheet(true)}
+          />
+        ) : (
+          <div className="space-y-4">
+            {/* اختيار الحملة */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {campaigns.map((item: any) => {
+                const c = item.campaign;
+                const active = c.id === selectedId;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleSelectCampaign(c.id)}
+                    className={`min-h-[36px] px-3.5 rounded-[999px] text-[12px] font-bold border shrink-0 transition-colors ${
+                      active
+                        ? "bg-[#1D1D1D] text-[#C4FF00] border-[#C4FF00]"
+                        : "bg-[#111111] text-[#9A9A9A] border-[#262626] hover:text-[#FFFFFF]"
+                    }`}
+                  >
+                    {c.title}
+                  </button>
+                );
+              })}
+            </div>
+
+            {detail && (
+              <div className="space-y-4">
+                <SegmentedControl
+                  value={campaignView}
+                  onChange={setCampaignView}
+                  options={[
+                    { value: "action", label: "التقدم والقرار" },
+                    { value: "insights", label: "التحليل والرادار" },
+                    { value: "tools", label: "أدوات مجالك" },
+                  ]}
+                />
+
+                {/* 1. التقدم والقرار */}
+                {campaignView === "action" && (
+                  <div className="space-y-4 animate-rise">
+                    <section className="vanta-hero-card p-4 space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone={paceBadge.tone}>{paceBadge.label}</Badge>
+                            <span className="text-[11px] font-semibold text-[#9A9A9A]">
+                              يوم <bdi>{detail.pace.days_elapsed}</bdi> · متبقي{" "}
+                              <bdi>{detail.pace.days_remaining}</bdi> يوم
+                            </span>
+                          </div>
+                          <h2 className="text-[16px] font-bold text-[#FFFFFF] leading-snug">
+                            {detail.campaign.title}
+                          </h2>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSync(false)}
+                            disabled={syncing}
+                            aria-label="مزامنة الآن"
+                            className="w-9 h-9 rounded-[10px] bg-[#1A1A1A] border border-[#2E2E2E] hover:border-[#C4FF00]/60 text-[#C4FF00] flex items-center justify-center transition-colors"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTargetId(detail.campaign.id)}
+                            aria-label="حذف الخطة"
+                            className="w-9 h-9 rounded-[10px] bg-[#1A1A1A] border border-[#2E2E2E] hover:border-[#FF2357]/60 text-[#FB7185] flex items-center justify-center transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <span className="text-[11px] font-semibold text-[#9A9A9A] block">
+                            المحقق من التارجت
+                          </span>
+                          <div className="flex items-baseline gap-1.5 font-display tabular-nums">
+                            <bdi className="text-[28px] font-black text-[#FFFFFF] leading-none">
+                              {formatNumber(detail.pace.gained)}
+                            </bdi>
+                            <span className="text-[13px] font-semibold text-[#8A8A8A]">
+                              / {formatNumber(detail.pace.target_gain)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <RingGauge
+                          value={Number(detail.pace.progress_pct || 0)}
+                          max={100}
+                          size={66}
+                          strokeWidth={6}
+                          color="#C4FF00"
+                          label={`${Math.round(Number(detail.pace.progress_pct || 0))}%`}
+                        />
+                      </div>
+
+                      <ProgressBar percent={Number(detail.pace.progress_pct || 0)} color="#C4FF00" />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <MetricTile
+                          label="معدلك الحالي"
+                          value={`${detail.pace.current_daily_rate} / يوم`}
+                        />
+                        <MetricTile
+                          label="المطلوب في الميعاد"
+                          value={`${detail.pace.required_daily_rate} / يوم`}
+                          accent
+                        />
+                      </div>
+
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          value={manualInput}
+                          onChange={(e) => setManualInput(e.target.value)}
+                          placeholder={`تحديث يدوي (الحالي: ${detail.pace.current})`}
+                          className="clean-input flex-1 h-[42px] px-3 text-[12px] font-semibold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSync(true)}
+                          disabled={!manualInput || syncing}
+                          className="h-[42px] px-4 rounded-[12px] bg-[#1D1D1D] border border-[#323232] hover:border-[#C4FF00]/60 text-[12px] font-bold text-[#C4FF00] disabled:opacity-40 transition-colors"
+                        >
+                          حفظ
+                        </button>
+                      </div>
+                    </section>
+
+                    {/* المدرب الاستباقي */}
+                    {detail.coach && (
+                      <Card className="space-y-3 border-[#C4FF00]/30">
+                        <SectionHeader
+                          icon={<Zap className="w-4 h-4" />}
+                          title="توصية المدرب النهاردة"
+                          subtitle="مبنية على وتيرة تقدمك مقارنة بالتارجت"
+                        />
+                        <p className="text-[14px] font-bold text-[#FFFFFF] leading-snug">
+                          {detail.coach.headline}
+                        </p>
+                        <p className="text-[12px] font-medium text-[#BDBDBD] leading-relaxed">
+                          {detail.coach.priority_focus}
+                        </p>
+
+                        {detail.coach.adjusted_plan && (
+                          <div className="rounded-[12px] bg-[#F99C00]/12 border border-[#F99C00]/30 p-3 text-[12px] font-semibold text-[#FDE68A] leading-relaxed">
+                            {detail.coach.adjusted_plan}
+                          </div>
+                        )}
+
+                        {detail.coach.daily_action?.title && (
+                          <div className="rounded-[12px] bg-[#0B0B0B] border border-[#242424] p-3.5 space-y-2.5">
+                            <Badge tone="volt">مهمة اليوم الجاهزة</Badge>
+                            <p className="text-[13px] font-bold text-[#FFFFFF]">
+                              {detail.coach.daily_action.title}
+                            </p>
+                            {detail.coach.daily_action.hook && (
+                              <p className="text-[12px] text-[#9A9A9A] leading-relaxed">
+                                {detail.coach.daily_action.hook}
+                              </p>
+                            )}
+                            <PrimaryButton
+                              onClick={() => handleConvertAction(detail.coach.daily_action.title)}
+                            >
+                              <Target className="w-4 h-4 stroke-[2.5]" />
+                              <span>أضفها لمهام النهاردة</span>
+                            </PrimaryButton>
+                          </div>
+                        )}
+                      </Card>
+                    )}
+
+                    {/* طبيب أول 48 ساعة / مراقبة مبكرة */}
+                    {detail.insights?.latest_video_check && (() => {
+                      const check = detail.insights.latest_video_check;
+                      const conf = check.confidence ? CONFIDENCE_LABELS[check.confidence] : null;
+                      return (
+                        <Card className="space-y-3">
+                          <SectionHeader
+                            icon={<HeartPulse className="w-4 h-4" />}
+                            title={
+                              check.status === "early_monitoring"
+                                ? "مراقبة مبكرة للفيديو الأخير"
+                                : "تشخيص أول 48 ساعة"
+                            }
+                            action={
+                              <div className="flex items-center gap-1.5">
+                                {check.status === "early_monitoring" && (
+                                  <Badge tone="sky">مبكرة</Badge>
+                                )}
+                                {conf && <Badge tone={conf.tone}>{conf.label}</Badge>}
+                              </div>
+                            }
+                          />
+
+                          {(check.multiplier_vs_median !== null &&
+                            check.multiplier_vs_median !== undefined) ||
+                          (check.z_log !== null && check.z_log !== undefined) ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              {check.multiplier_vs_median !== null &&
+                                check.multiplier_vs_median !== undefined && (
+                                  <MetricTile
+                                    label="مقارنة بالوسيط"
+                                    value={`${check.multiplier_vs_median}x`}
+                                    accent
+                                  />
+                                )}
+                              {check.z_log !== null && check.z_log !== undefined && (
+                                <MetricTile label="Z-Score" value={String(check.z_log)} />
+                              )}
+                            </div>
+                          ) : null}
+
+                          <p className="text-[12px] font-medium text-[#E0E0E0] leading-relaxed">
+                            {check.message}
+                          </p>
+
+                          {check.alternative_titles?.length > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              <span className="text-[11px] font-bold text-[#C4FF00] block">
+                                عناوين بديلة بتقييم CTR أعلى
+                              </span>
+                              {check.alternative_titles.map((alt: any, idx: number) => (
+                                <div
+                                  key={idx}
+                                  className="rounded-[10px] bg-[#0B0B0B] border border-[#242424] px-3 py-2.5 flex items-center justify-between gap-2"
+                                >
+                                  <span className="text-[12px] font-semibold text-[#FFFFFF] leading-snug">
+                                    {alt.title}
+                                  </span>
+                                  <Badge tone="volt" className="font-display">
+                                    {alt.score}/99
+                                  </Badge>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {check.suggested_action && (
+                            <button
+                              type="button"
+                              onClick={() => handleConvertAction(check.suggested_action)}
+                              className="w-full min-h-[42px] rounded-[10px] bg-[#1D1D1D] border border-[#C4FF00]/40 hover:border-[#C4FF00] text-[#C4FF00] text-[12px] font-bold transition-colors"
+                            >
+                              حوّل الإجراء لمهمة في أهدافي
+                            </button>
+                          )}
+                        </Card>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {/* 2. التحليل والرادار */}
+                {campaignView === "insights" && (
+                  <div className="space-y-4 animate-rise">
+                    {snapshots.length > 0 && (
+                      <Card className="space-y-3">
+                        <SectionHeader
+                          icon={<TrendingUp className="w-4 h-4" />}
+                          title="تطور الأرقام اليومي"
+                          subtitle={`من ${formatNumber(minSnapVal)} إلى ${formatNumber(maxSnapVal)}`}
+                          action={<Badge tone="neutral">{snapshots.length} قراءة</Badge>}
+                        />
+                        <div className="flex items-end gap-1.5 h-24 rounded-[12px] bg-[#0B0B0B] border border-[#242424] p-3">
+                          {snapshots.slice(-14).map((s: any, idx: number) => {
+                            const hPct = Math.max(
+                              16,
+                              Math.round((Number(s.metric_value || 0) / maxSnapVal) * 100)
+                            );
+                            const isLast = idx === Math.min(13, snapshots.length - 1);
+                            return (
+                              <div
+                                key={idx}
+                                className="flex-1 flex flex-col items-center justify-end h-full"
+                                title={`${s.snapshot_date}: ${s.metric_value}`}
+                              >
+                                <div
+                                  className={`w-full rounded-t-[4px] transition-all duration-300 ${
+                                    isLast ? "bg-[#C4FF00]" : "bg-[#C4FF00]/55"
+                                  }`}
+                                  style={{ height: `${hPct}%` }}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Card>
+                    )}
+
+                    {/* بصمة المحتوى غير المنحازة (Channel DNA) */}
+                    {detail.insights?.dna && (() => {
+                      const dna = detail.insights.dna;
+                      const conf = dna.confidence ? CONFIDENCE_LABELS[dna.confidence] : null;
+                      return (
+                        <Card className="space-y-3">
+                          <SectionHeader
+                            icon={<Dna className="w-4 h-4" />}
+                            title="بصمة المحتوى الأنجح (DNA)"
+                            subtitle="مستخرجة من أداء منشوراتك الفعلية"
+                            action={conf ? <Badge tone={conf.tone}>{conf.label}</Badge> : null}
+                          />
+
+                          {dna.excluded_unknown_count > 0 && (
+                            <p className="text-[11px] font-semibold text-[#9A9A9A] rounded-[10px] bg-[#0B0B0B] border border-[#242424] px-3 py-2">
+                              تم استبعاد <bdi>{dna.excluded_unknown_count}</bdi> فيديو بصيغة غير محددة
+                              لضمان مقارنة عادلة بين الشورتس والطويل.
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <MetricTile
+                              label="أنسب مدة"
+                              value={dna.best_length_label || "متوسط"}
+                              accent
+                            />
+                            <MetricTile label="أفضل يوم" value={dna.best_day || "—"} />
+                            <MetricTile label="ساعة الذروة" value={dna.peak_hour || "—"} accent />
+                          </div>
+
+                          {dna.top_keywords?.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {dna.top_keywords.map((kw: string, i: number) => (
+                                <Badge key={i} tone="neutral">
+                                  #{kw}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                        </Card>
+                      );
+                    })()}
+
+                    {/* رادار فجوة المنافسين */}
+                    {detail.insights?.competitor_gaps?.length > 0 && (
+                      <Card className="space-y-3">
+                        <SectionHeader
+                          icon={<Radar className="w-4 h-4" />}
+                          title="رادار فجوة المنافسين"
+                          subtitle="مواضيع نجحت عند منافسيك آخر 30 يوم ولم تغطِّها بعد"
+                        />
+                        <div className="space-y-2">
+                          {detail.insights.competitor_gaps.map((g: any, i: number) => (
+                            <div
+                              key={i}
+                              className="rounded-[12px] bg-[#0B0B0B] border border-[#242424] p-3 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-[13px] font-bold text-[#FFFFFF] leading-snug">
+                                  {g.pitch || g.title}
+                                </p>
+                                {g.multiplier && (
+                                  <Badge tone="volt" className="font-display">
+                                    {g.multiplier}x
+                                  </Badge>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleConvertAction(`فيديو حول: ${g.title}`)}
+                                className="text-[12px] font-bold text-[#C4FF00] hover:underline flex items-center gap-1"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>أضفها لمهام أهدافي</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </Card>
+                    )}
+
+                    {/* حاسبة تكلفة النمو */}
+                    {detail.insights?.budget_sync && (
+                      <Card className="space-y-2.5">
+                        <SectionHeader
+                          icon={<Wallet className="w-4 h-4" />}
+                          title="حاسبة تكلفة النمو"
+                          subtitle="مرتبطة تلقائياً بمصاريفك في فترة الحملة"
+                          action={
+                            <Badge tone="volt" className="font-display">
+                              {formatNumber(detail.insights.budget_sync.total_expenses)} ج.م
+                            </Badge>
+                          }
+                        />
+                        <p className="text-[12px] font-medium text-[#BDBDBD] leading-relaxed">
+                          {detail.insights.budget_sync.note}
+                        </p>
+                      </Card>
+                    )}
+
+                    {snapshots.length === 0 &&
+                      !detail.insights?.dna &&
+                      !(detail.insights?.competitor_gaps?.length > 0) &&
+                      !detail.insights?.budget_sync && (
+                        <EmptyState
+                          icon={<RefreshCw className="w-8 h-8" />}
+                          title="لسه مفيش بيانات تحليلية كفاية"
+                          description="اضغط مزامنة لتجميع أول قراءة وبناء الرسم البياني وبصمة قناتك."
+                          actionLabel="مزامنة الآن"
+                          onAction={() => handleSync(false)}
+                        />
+                      )}
+                  </div>
+                )}
+
+                {/* 3. أدوات مجالك */}
+                {campaignView === "tools" && (
+                  <div className="space-y-2.5 animate-rise">
+                    {detail.campaign?.domain === "content" && (
+                      <>
+                        <Link
+                          href="/goals/studio?tab=intelligence"
+                          className="block vanta-hero-card p-4 transition-transform active:scale-[0.99]"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-[12px] bg-[#C4FF00]/15 text-[#C4FF00] flex items-center justify-center shrink-0">
+                              <BrainCircuit className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <p className="text-[14px] font-bold text-[#FFFFFF]">
+                                مركز ذكاء القناة
+                              </p>
+                              <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">
+                                تحليلات CTR وAVD، مقارنة المنصات، التوقعات، والبراندات
+                              </p>
+                            </div>
+                          </div>
+                        </Link>
+                        <div className="grid grid-cols-3 gap-2">
+                          <Link
+                            href="/goals/studio?tab=research&domain=content"
+                            className="vanta-surface-card hover:border-[#C4FF00]/60 p-3 flex flex-col items-center gap-2 text-center transition-colors"
+                          >
+                            <Sparkles className="w-5 h-5 text-[#C4FF00]" />
+                            <span className="text-[12px] font-bold text-[#FFFFFF]">خطط المحتوى</span>
+                          </Link>
+                          <Link
+                            href="/goals/studio?tab=channel&domain=content"
+                            className="vanta-surface-card hover:border-[#C4FF00]/60 p-3 flex flex-col items-center gap-2 text-center transition-colors"
+                          >
+                            <Video className="w-5 h-5 text-[#38BDF8]" />
+                            <span className="text-[12px] font-bold text-[#FFFFFF]">فحص قناة</span>
+                          </Link>
+                          <Link
+                            href="/goals/studio?tab=scorer&domain=content"
+                            className="vanta-surface-card hover:border-[#C4FF00]/60 p-3 flex flex-col items-center gap-2 text-center transition-colors"
+                          >
+                            <BarChart2 className="w-5 h-5 text-[#34D399]" />
+                            <span className="text-[12px] font-bold text-[#FFFFFF]">مقياس CTR</span>
+                          </Link>
+                        </div>
+                      </>
+                    )}
+
+                    {detail.campaign?.domain === "study" && (
+                      <Link
+                        href="/goals/studio?tab=study&domain=study"
+                        className="block vanta-hero-card p-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-[12px] bg-[#C4FF00]/15 text-[#C4FF00] flex items-center justify-center shrink-0">
+                            <BookOpen className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <p className="text-[14px] font-bold text-[#FFFFFF]">
+                              ملخص دروس المذاكرة + المراجعة (3/7/21)
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">
+                              لخّص أي محاضرة وحوّلها لمهام مراجعة تلقائية
+                            </p>
+                          </div>
+                        </div>
+                      </Link>
+                    )}
+
+                    {(detail.campaign?.domain === "business" ||
+                      detail.campaign?.domain === "finance") && (
+                      <Link href="/expenses" className="block vanta-hero-card p-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-[12px] bg-[#C4FF00]/15 text-[#C4FF00] flex items-center justify-center shrink-0">
+                            <Wallet className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <p className="text-[14px] font-bold text-[#FFFFFF]">
+                              إدارة مصاريف وميزانية الحملة
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#9A9A9A] mt-0.5">
+                              أي مصروف تسجله في فترة الحملة بيتحسب هنا تلقائياً
+                            </p>
+                          </div>
+                        </div>
+                      </Link>
+                    )}
+
+                    {detail.campaign?.domain === "coding" && (
+                      <Card className="text-center space-y-2 py-5">
+                        <p className="text-[14px] font-bold text-[#C4FF00]">
+                          متابعة البرمجة و GitHub
+                        </p>
+                        <p className="text-[12px] text-[#9A9A9A]">
+                          يتم سحب تقدم المستودعات والـ Commits مع كل مزامنة.
+                        </p>
+                        <Link
+                          href="/plan"
+                          className="inline-block text-[12px] font-bold text-[#FFFFFF] underline pt-1"
+                        >
+                          ارجع لمهام اليوم للتنفيذ
+                        </Link>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* شريط التنقل الموحد + مبدل مساحة النمو والأدوات */}
-      <GoalsSubNav />
-      <GrowthWorkspaceNav activeDomain={detail?.campaign?.domain || null} />
-
-      {/* نموذج إنشاء خطة موحدة (مع دعم حتى 3 منافسين) */}
-      {showNewForm && (
-        <form
-          onSubmit={handleCreateCampaign}
-          className="bg-[#141414] border border-[#C4FF00]/45 rounded-3xl p-4 space-y-3 animate-fadeIn"
-        >
-          <h3 className="text-sm font-black text-white">إطلاق خطة نمو ذكية</h3>
-
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="اسم الخطة (مثلاً: الوصول لـ 1000 مشترك في 30 يوم)"
-            className="clean-input w-full px-3.5 py-2.5 text-xs font-bold"
-          />
+      {/* Bottom Sheet لإطلاق خطة نمو جديدة */}
+      <Sheet
+        open={showNewSheet}
+        onClose={() => setShowNewSheet(false)}
+        title="إطلاق خطة نمو جديدة"
+      >
+        <form onSubmit={handleCreateCampaign} className="space-y-3">
+          <FormField label="اسم الخطة">
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="مثلاً: +1000 مشترك في 30 يوم"
+              className="w-full h-[46px] px-3 bg-transparent text-[13px] text-[#FFFFFF] outline-none"
+            />
+          </FormField>
 
           <div className="grid grid-cols-2 gap-2">
-            <select
-              value={domain}
-              onChange={(e) => {
-                const d = e.target.value;
-                setDomain(d);
-                setObjective(DOMAINS.find((x) => x.id === d)?.defaultObj || "subscribers");
-              }}
-              className="clean-input px-3 py-2.5 text-xs font-bold"
-            >
-              {DOMAINS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
+            <FormField label="المجال">
+              <select
+                value={domain}
+                onChange={(e) => {
+                  const d = e.target.value;
+                  setDomain(d);
+                  setObjective(DOMAINS.find((x) => x.id === d)?.defaultObj || "subscribers");
+                }}
+                className="w-full h-[44px] px-2.5 bg-[#141414] text-[12px] font-bold text-[#FFFFFF] outline-none rounded-[8px]"
+              >
+                {DOMAINS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
 
-            <select
-              value={objective}
-              onChange={(e) => setObjective(e.target.value)}
-              className="clean-input px-3 py-2.5 text-xs font-bold"
-            >
-              {(OBJECTIVES[domain] || []).map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <FormField label="الهدف">
+              <select
+                value={objective}
+                onChange={(e) => setObjective(e.target.value)}
+                className="w-full h-[44px] px-2.5 bg-[#141414] text-[12px] font-bold text-[#FFFFFF] outline-none rounded-[8px]"
+              >
+                {(OBJECTIVES[domain] || []).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
           </div>
 
-          <input
-            type="text"
-            value={sourceId}
-            onChange={(e) => setSourceId(e.target.value)}
-            placeholder={`المصدر التلقائي: ${currentDomainMeta.placeholder}`}
-            className="clean-input w-full px-3.5 py-2.5 text-xs font-bold"
-          />
+          <FormField label="المصدر التلقائي (اختياري)">
+            <input
+              type="text"
+              value={sourceId}
+              onChange={(e) => setSourceId(e.target.value)}
+              placeholder={currentDomainMeta.placeholder}
+              className="w-full h-[44px] px-3 bg-transparent text-[13px] text-[#FFFFFF] outline-none"
+            />
+          </FormField>
 
           {domain === "content" && (
-            <div className="space-y-2 pt-1">
-              <label className="block text-[10px] font-bold text-[#9A9A9A]">
-                قنوات منافسين لرادار الفجوات (اختياري — حتى 3 قنوات):
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-semibold text-[#9A9A9A]">
+                قنوات منافسين لرادار الفجوات (حتى 3 — اختياري)
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 <input
@@ -277,7 +850,7 @@ export default function GrowthCopilotPage() {
                   value={competitor1}
                   onChange={(e) => setCompetitor1(e.target.value)}
                   placeholder="@منافس1"
-                  className="clean-input px-2.5 py-2 text-[11px] font-bold"
+                  className="clean-input h-[40px] px-2.5 text-[11px] font-semibold"
                   dir="ltr"
                 />
                 <input
@@ -285,7 +858,7 @@ export default function GrowthCopilotPage() {
                   value={competitor2}
                   onChange={(e) => setCompetitor2(e.target.value)}
                   placeholder="@منافس2"
-                  className="clean-input px-2.5 py-2 text-[11px] font-bold"
+                  className="clean-input h-[40px] px-2.5 text-[11px] font-semibold"
                   dir="ltr"
                 />
                 <input
@@ -293,7 +866,7 @@ export default function GrowthCopilotPage() {
                   value={competitor3}
                   onChange={(e) => setCompetitor3(e.target.value)}
                   placeholder="@منافس3"
-                  className="clean-input px-2.5 py-2 text-[11px] font-bold"
+                  className="clean-input h-[40px] px-2.5 text-[11px] font-semibold"
                   dir="ltr"
                 />
               </div>
@@ -301,19 +874,17 @@ export default function GrowthCopilotPage() {
           )}
 
           <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] font-bold text-[#9A9A9A] block mb-1">التارجت المطلوب زيادته</label>
+            <FormField label="التارجت المطلوب زيادته">
               <input
                 type="number"
                 required
                 min="1"
                 value={targetGain}
                 onChange={(e) => setTargetGain(e.target.value)}
-                className="clean-input w-full px-3 py-2 text-xs font-black text-[#C4FF00]"
+                className="w-full h-[44px] px-3 bg-transparent text-[14px] font-black text-[#C4FF00] font-display outline-none"
               />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-[#9A9A9A] block mb-1">المدة (بالأيام)</label>
+            </FormField>
+            <FormField label="المدة (أيام)">
               <input
                 type="number"
                 required
@@ -321,484 +892,42 @@ export default function GrowthCopilotPage() {
                 max="365"
                 value={durationDays}
                 onChange={(e) => setDurationDays(e.target.value)}
-                className="clean-input w-full px-3 py-2 text-xs font-black text-white"
+                className="w-full h-[44px] px-3 bg-transparent text-[14px] font-black text-[#FFFFFF] font-display outline-none"
               />
-            </div>
+            </FormField>
           </div>
 
-          <button type="submit" disabled={creating} className="btn-primary-orange w-full py-3 text-xs">
-            {creating ? "جاري سحب الأرقام وتجهيز الخطة..." : "ابدأ المتابعة اليومية الآن 🚀"}
-          </button>
+          <PrimaryButton type="submit" loading={creating}>
+            ابدأ المتابعة اليومية
+          </PrimaryButton>
         </form>
-      )}
+      </Sheet>
 
-      {/* محتوى لوحة مدير النمو */}
-      {loading ? (
-        <div className="py-16 flex justify-center">
-          <div className="w-8 h-8 border-2 border-[#2A2A2A] border-t-[#C4FF00] rounded-full animate-spin" />
-        </div>
-      ) : campaigns.length === 0 ? (
-        <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-6 text-center space-y-3">
-          <Bot className="w-10 h-10 mx-auto text-[#C4FF00]" />
-          <h3 className="text-base font-black">ابدأ أول خطة نمو ذكية</h3>
-          <p className="text-xs text-[#9A9A9A] leading-relaxed">
-            حدد التارجت (مثلاً +1,000 مشترك أو 50 Commit أو 10,000 ج.م مبيعات) والمنافسين، والنظام هيسحب الأرقام يومياً ويطلعلك خطة عمل مركزة!
-          </p>
-          <button onClick={() => setShowNewForm(true)} className="btn-primary-orange px-5 py-3 text-xs">
-            + أنشئ أول خطة ذكية
+      {/* تأكيد حذف الخطة */}
+      <Sheet
+        open={deleteTargetId !== null}
+        onClose={() => setDeleteTargetId(null)}
+        title="حذف خطة النمو"
+      >
+        <p className="text-[13px] text-[#9A9A9A]">
+          هل أنت متأكد إنك عايز تحذف الخطة دي بكل قراءاتها اليومية؟
+        </p>
+        <div className="space-y-2">
+          <PrimaryButton
+            onClick={handleConfirmDelete}
+            className="bg-[#FF2357] hover:bg-[#FF2357]/90 text-[#FFFFFF]"
+          >
+            نعم، احذف الخطة
+          </PrimaryButton>
+          <button
+            type="button"
+            onClick={() => setDeleteTargetId(null)}
+            className="w-full h-[46px] rounded-[12px] border border-[#3A3A3A] text-[13px] font-bold text-[#FFFFFF]"
+          >
+            إلغاء
           </button>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {/* التبديل بين الحملات */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-            {campaigns.map((item: any) => {
-              const c = item.campaign;
-              const active = c.id === selectedId;
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => handleSelectCampaign(c.id)}
-                  className={`px-3.5 py-2 rounded-2xl text-xs font-black shrink-0 border ${
-                    active
-                      ? "bg-[#C4FF00] text-[#050505] border-[#C4FF00]"
-                      : "bg-[#141414] text-[#9A9A9A] border-[#2A2A2A]"
-                  }`}
-                >
-                  {c.title}
-                </button>
-              );
-            })}
-          </div>
-
-          {detail && (
-            <div className="space-y-4">
-              {/* تبويبات داخلية لمنع تكدس المعلومات في شاشة واحدة */}
-              <div className="grid grid-cols-3 gap-1.5 bg-[#141414] p-1 rounded-2xl border border-[#2A2A2A]">
-                {[
-                  { id: "action", label: "١. التقدم والقرار" },
-                  { id: "insights", label: "٢. التحليل والرادار" },
-                  { id: "tools", label: "٣. أدوات مجالك" },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setCampaignView(tab.id as any)}
-                    className={`py-2 rounded-xl text-[11px] font-black transition-all ${
-                      campaignView === tab.id
-                        ? "bg-[#C4FF00] text-[#050505]"
-                        : "text-[#9A9A9A] hover:text-white"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* 1. عداد التارجت الحي والوتيرة (يظهر في التبويب الأول) */}
-              {campaignView === "action" && (
-              <>
-              <div className="bg-[#141414] border border-[#2E2E2E] rounded-3xl p-5 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] font-bold text-[#9A9A9A]">
-                        اليوم {detail.pace.days_elapsed} · باقي {detail.pace.days_remaining} يوم
-                      </span>
-                      <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                          statusBadgeMap[detail.pace.status_badge]?.cls || "bg-[#1D1D1D] text-white"
-                        }`}
-                      >
-                        {statusBadgeMap[detail.pace.status_badge]?.label || "نشط"}
-                      </span>
-                    </div>
-                    <h2 className="text-base font-black text-white">{detail.campaign.title}</h2>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handleSync(false)}
-                      disabled={syncing}
-                      className="p-2 rounded-xl bg-[#1D1D1D] border border-[#2E2E2E] text-[#C4FF00]"
-                      title="مزامنة الآن"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(detail.campaign.id)}
-                      className="p-2 rounded-xl bg-[#1D1D1D] border border-[#2E2E2E] text-rose-400"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <span className="text-3xl font-black text-white font-display">
-                      {detail.pace.gained.toLocaleString("en-US")}
-                    </span>
-                    <span className="text-xs font-bold text-[#9A9A9A] mr-1.5">
-                      / {detail.pace.target_gain.toLocaleString("en-US")}
-                    </span>
-                  </div>
-                  <span className="text-xl font-black text-[#C4FF00] font-display">
-                    {detail.pace.progress_pct}%
-                  </span>
-                </div>
-
-                <div className="w-full h-3 bg-[#0B0B0B] border border-[#242424] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#C4FF00] transition-all duration-500"
-                    style={{ width: `${detail.pace.progress_pct}%` }}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2.5">
-                    <span className="text-[#9A9A9A] block">معدلك الحالي</span>
-                    <strong className="text-white font-display">{detail.pace.current_daily_rate} / يوم</strong>
-                  </div>
-                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2.5">
-                    <span className="text-[#9A9A9A] block">المطلوب للوصول في الميعاد</span>
-                    <strong className="text-[#C4FF00] font-display">{detail.pace.required_daily_rate} / يوم</strong>
-                  </div>
-                </div>
-
-                <div className="flex gap-2 pt-1">
-                  <input
-                    type="number"
-                    value={manualInput}
-                    onChange={(e) => setManualInput(e.target.value)}
-                    placeholder={`تحديث يدوي للرقم (الحالي: ${detail.pace.current})`}
-                    className="clean-input flex-1 px-3 py-2 text-xs font-bold"
-                  />
-                  <button
-                    onClick={() => handleSync(true)}
-                    disabled={!manualInput || syncing}
-                    className="px-3.5 py-2 rounded-xl bg-[#1D1D1D] border border-[#2E2E2E] text-[#C4FF00] text-xs font-black"
-                  >
-                    حفظ
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. توصية المدرب الاستباقي + التكيّف التلقائي + خطوة النهاردة */}
-              {detail.coach && (
-                <div className="bg-[#141414] border border-[#C4FF00]/40 rounded-3xl p-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-[#C4FF00]" />
-                    <h3 className="text-xs font-black text-[#C4FF00]">توصية المدرب النهاردة</h3>
-                  </div>
-                  <p className="text-xs font-black text-white leading-snug">{detail.coach.headline}</p>
-                  <p className="text-xs text-[#9A9A9A] leading-relaxed">{detail.coach.priority_focus}</p>
-
-                  {detail.coach.adjusted_plan && (
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3 text-xs font-bold text-amber-200 leading-relaxed">
-                      🔄 {detail.coach.adjusted_plan}
-                    </div>
-                  )}
-
-                  {detail.coach.daily_action?.title && (
-                    <div className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3.5 space-y-2">
-                      <span className="text-[10px] font-black text-[#C4FF00] block">⚡ فكرة / مهمة النهاردة الجاهزة:</span>
-                      <p className="text-xs font-black text-white">{detail.coach.daily_action.title}</p>
-                      <p className="text-[11px] text-[#9A9A9A]">{detail.coach.daily_action.hook}</p>
-                      <button
-                        onClick={() => handleConvertAction(detail.coach.daily_action.title)}
-                        className="w-full mt-1 py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] text-xs font-black flex items-center justify-center gap-1.5"
-                      >
-                        <Target className="w-4 h-4 stroke-[2.5]" />
-                        <span>أضفها لمهام النهاردة 🎯</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 3. طبيب الفيديو الـ 48 ساعة (مع دعم المراقبة المبكرة ومستوى الثقة) */}
-              {detail.insights?.latest_video_check && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <HeartPulse className="w-4 h-4 text-[#C4FF00]" />
-                      <h3 className="text-xs font-black text-white">
-                        {detail.insights.latest_video_check.status === "early_monitoring"
-                          ? "مراقبة مبكرة للفيديو الأخير"
-                          : "طبيب أول 48 ساعة (آخر فيديو)"}
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {detail.insights.latest_video_check.status === "early_monitoring" && (
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                          مراقبة مبكرة ⏳
-                        </span>
-                      )}
-                      {detail.insights.latest_video_check.confidence && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A]">
-                          {detail.insights.latest_video_check.confidence === "high"
-                            ? "ثقة عالية"
-                            : detail.insights.latest_video_check.confidence === "medium"
-                              ? "ثقة متوسطة"
-                              : "ثقة منخفضة"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {(detail.insights.latest_video_check.multiplier_vs_median !== undefined &&
-                    detail.insights.latest_video_check.multiplier_vs_median !== null) ||
-                  (detail.insights.latest_video_check.z_log !== undefined &&
-                    detail.insights.latest_video_check.z_log !== null) ? (
-                    <div className="flex flex-wrap gap-2 text-[10px] font-display text-[#C4FF00]">
-                      {detail.insights.latest_video_check.multiplier_vs_median !== null && (
-                        <span className="bg-[#0B0B0B] border border-[#242424] px-2.5 py-1 rounded-xl">
-                          {detail.insights.latest_video_check.multiplier_vs_median}x مقارنة بالوسيط
-                        </span>
-                      )}
-                      {detail.insights.latest_video_check.z_log !== null && (
-                        <span className="bg-[#0B0B0B] border border-[#242424] px-2.5 py-1 rounded-xl text-white">
-                          Z-Score: {detail.insights.latest_video_check.z_log}
-                        </span>
-                      )}
-                    </div>
-                  ) : null}
-                  <p className="text-xs text-[#E0E0E0] leading-relaxed">
-                    {detail.insights.latest_video_check.message}
-                  </p>
-
-                  {detail.insights.latest_video_check.alternative_titles?.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <span className="text-[10px] font-bold text-[#C4FF00] block">
-                        3 عناوين بديلة بتقييم CTR أعلى:
-                      </span>
-                      {detail.insights.latest_video_check.alternative_titles.map((alt: any, idx: number) => (
-                        <div
-                          key={idx}
-                          className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <span className="text-xs font-bold text-white leading-snug">{alt.title}</span>
-                          <span className="text-[10px] font-black text-[#C4FF00] shrink-0 font-display">
-                            {alt.score}/99
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {detail.insights.latest_video_check.suggested_action && (
-                    <button
-                      onClick={() => handleConvertAction(detail.insights.latest_video_check.suggested_action)}
-                      className="w-full py-2 rounded-xl bg-[#1D1D1D] border border-[#C4FF00]/40 text-[#C4FF00] text-xs font-black"
-                    >
-                      حوّل الإجراء لمهمة في أهدافي 🎯
-                    </button>
-                  )}
-                </div>
-              )}
-              </>
-              )}
-
-              {/* تبويب 2: التحليل، التطور اليومي، المنافسين، والميزانية */}
-              {campaignView === "insights" && (
-              <>
-              {/* الرسم البياني لتطور الأرقام اليومي */}
-              {snapshots.length > 0 && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-black text-white">
-                    <span className="flex items-center gap-1.5">
-                      <TrendingUp className="w-4 h-4 text-[#C4FF00]" />
-                      تطور الأرقام اليومي
-                    </span>
-                    <span className="text-[10px] text-[#9A9A9A] font-display">{snapshots.length} تسجيل</span>
-                  </div>
-                  <div className="flex items-end gap-1.5 h-20 bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5">
-                    {snapshots.slice(-14).map((s: any, idx: number) => {
-                      const hPct = Math.max(15, Math.round((Number(s.metric_value || 0) / maxSnapVal) * 100));
-                      return (
-                        <div key={idx} className="flex-1 flex flex-col items-center justify-end h-full">
-                          <div
-                            title={`${s.snapshot_date}: ${s.metric_value}`}
-                            className="w-full rounded-t bg-[#C4FF00]"
-                            style={{ height: `${hPct}%` }}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 4. بصمة القناة (Topic DNA & Length Matrix) */}
-              {detail.insights?.dna && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Dna className="w-4 h-4 text-[#C4FF00]" />
-                      <h3 className="text-xs font-black text-white">بصمة المحتوى الأنجح في قناتك (DNA)</h3>
-                    </div>
-                    {detail.insights.dna.confidence && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A]">
-                        {detail.insights.dna.confidence === "high"
-                          ? "ثقة عالية"
-                          : detail.insights.dna.confidence === "medium"
-                            ? "ثقة متوسطة"
-                            : "عينة صغيرة"}
-                      </span>
-                    )}
-                  </div>
-                  {detail.insights.dna.excluded_unknown_count > 0 && (
-                    <p className="text-[10px] text-[#9A9A9A]">
-                      تم استبعاد {detail.insights.dna.excluded_unknown_count} فيديو بصيغة غير محددة للحفاظ على دقة مقارنة الفورمات.
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                      <span className="text-[9px] text-[#9A9A9A] block">أنسب مدة</span>
-                      <span className="text-[11px] font-black text-[#C4FF00]">
-                        {detail.insights.dna.best_length_label || "متوسط"}
-                      </span>
-                    </div>
-                    <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                      <span className="text-[9px] text-[#9A9A9A] block">أفضل يوم</span>
-                      <span className="text-[11px] font-black text-white">
-                        {detail.insights.dna.best_day || "—"}
-                      </span>
-                    </div>
-                    <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
-                      <span className="text-[9px] text-[#9A9A9A] block">ساعة الذروة</span>
-                      <span className="text-[11px] font-black text-[#C4FF00] font-display">
-                        {detail.insights.dna.peak_hour || "—"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {detail.insights.dna.top_keywords?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {detail.insights.dna.top_keywords.map((kw: string, i: number) => (
-                        <span
-                          key={i}
-                          className="text-[10px] font-bold bg-[#0B0B0B] border border-[#242424] text-white px-2.5 py-1 rounded-full"
-                        >
-                          #{kw}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 5. رادار فجوة المنافسين */}
-              {detail.insights?.competitor_gaps?.length > 0 && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <Radar className="w-4 h-4 text-[#C4FF00]" />
-                    <h3 className="text-xs font-black text-white">رادار فجوة المنافسين (آخر 30 يوم)</h3>
-                  </div>
-                  {detail.insights.competitor_gaps.map((g: any, i: number) => (
-                    <div key={i} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-2">
-                      <p className="text-xs font-bold text-white leading-snug">{g.pitch || g.title}</p>
-                      <button
-                        onClick={() => handleConvertAction(`فيديو حول: ${g.title}`)}
-                        className="text-[11px] font-black text-[#C4FF00] hover:underline"
-                      >
-                        + أضفها لمهام أهدافي
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* 6. حاسبة تكلفة النمو والعائد (Creator Budget Sync) */}
-              {detail.insights?.budget_sync && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Wallet className="w-4 h-4 text-[#C4FF00]" />
-                      <h3 className="text-xs font-black text-white">حاسبة تكلفة النمو</h3>
-                    </div>
-                    <span className="text-xs font-black text-[#C4FF00] font-display">
-                      {detail.insights.budget_sync.total_expenses} ج.م
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#9A9A9A] leading-relaxed">{detail.insights.budget_sync.note}</p>
-                </div>
-              )}
-
-              {snapshots.length === 0 && !detail.insights?.dna && !(detail.insights?.competitor_gaps?.length > 0) && !detail.insights?.budget_sync && (
-                <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-6 text-center space-y-2">
-                  <p className="text-xs font-black text-white">اضغط مزامنة (🔄) لتجميع أول بيانات تحليلية</p>
-                  <p className="text-[11px] text-[#9A9A9A]">كل تحديث يومي يبني الرسم البياني وبصمة النجاح الخاصة بك.</p>
-                </div>
-              )}
-              </>
-              )}
-
-              {/* 7. تبويب 3: أدوات مجالك المباشرة (تسليم ذكي حسب المجال) */}
-              {campaignView === "tools" && (
-              <>
-              {detail.campaign?.domain === "content" && (
-                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-3">
-                  <p className="text-xs font-black text-white">🎬 أدوات صانع المحتوى المرتبطة بالخطة</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    <Link
-                      href="/goals/studio?tab=research&domain=content"
-                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
-                    >
-                      أفكار الترند ⚡
-                    </Link>
-                    <Link
-                      href="/goals/studio?tab=channel&domain=content"
-                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-white"
-                    >
-                      فحص قناة 📊
-                    </Link>
-                    <Link
-                      href="/goals/studio?tab=scorer&domain=content"
-                      className="py-3 px-2 rounded-2xl bg-[#0B0B0B] border border-[#2A2A2A] hover:border-[#C4FF00] text-[11px] font-black text-center text-[#C4FF00]"
-                    >
-                      مقياس CTR 🎯
-                    </Link>
-                  </div>
-                </div>
-              )}
-
-              {detail.campaign?.domain === "study" && (
-                <Link
-                  href="/goals/studio?tab=study&domain=study"
-                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-5 text-center space-y-1.5 transition-colors"
-                >
-                  <p className="text-xs font-black text-[#C4FF00]">📚 افتح ملخص فيديوهات المذاكرة + جدول المراجعة (3/7/21)</p>
-                  <p className="text-[11px] text-[#9A9A9A]">لخّص أي محاضرة وحوّلها لمهام مراجعة تلقائية</p>
-                </Link>
-              )}
-
-              {(detail.campaign?.domain === "business" || detail.campaign?.domain === "finance") && (
-                <Link
-                  href="/expenses"
-                  className="block bg-[#141414] border border-[#C4FF00]/35 hover:border-[#C4FF00] rounded-3xl p-5 text-center space-y-1.5 transition-colors"
-                >
-                  <p className="text-xs font-black text-[#C4FF00]">💰 إدارة مصاريف وميزانية الحملة</p>
-                  <p className="text-[11px] text-[#9A9A9A]">أي مصروف تسجله في فترة الحملة بيتحسب هنا أوتوماتيك</p>
-                </Link>
-              )}
-
-              {detail.campaign?.domain === "coding" && (
-                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-5 text-center space-y-2">
-                  <p className="text-xs font-black text-[#C4FF00]">💻 متابعة البرمجة و GitHub</p>
-                  <p className="text-[11px] text-[#9A9A9A]">يتم سحب تقدم المستودعات والـ Commits يومياً مع كل مزامنة.</p>
-                  <Link href="/goals" className="inline-block mt-1 text-xs font-black text-white underline">
-                    ارجع لمهام اليوم للتنفيذ
-                  </Link>
-                </div>
-              )}
-              </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      </Sheet>
     </div>
   );
 }

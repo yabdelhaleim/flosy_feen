@@ -1,22 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi, getUser, multiPlatformApi, profileApi, youtubeOAuthApi } from "@/lib/api";
-import { formatMoney } from "@/lib/formatters";
+import { formatMoney, formatNumber } from "@/lib/formatters";
 import { toLocalDateString } from "@/lib/vanta";
 import {
   AppBar,
+  Badge,
   Card,
   FormField,
+  MetricTile,
   PrimaryButton,
   SecondaryButton,
+  SectionHeader,
   Sheet,
   Toast,
 } from "@/components/ui";
 import { SalarySheet } from "@/components/vanta/SalarySheet";
-import { ChevronLeft } from "lucide-react";
+import {
+  BarChart3,
+  ChevronLeft,
+  Globe,
+  KeyRound,
+  Link2,
+  PlaySquare,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+
+const PLATFORM_NAMES: Record<string, string> = {
+  youtube: "يوتيوب",
+  instagram: "إنستجرام",
+  facebook: "فيسبوك",
+  tiktok: "تيك توك",
+};
 
 export default function AccountPage() {
   const router = useRouter();
@@ -35,14 +54,33 @@ export default function AccountPage() {
   const [deleting, setDeleting] = useState(false);
 
   const [logoutSheetOpen, setLogoutSheetOpen] = useState(false);
+
+  // ربط المنصات + OAuth
   const [ytStatus, setYtStatus] = useState<any>(null);
   const [ytBusy, setYtBusy] = useState(false);
+  const [ytSyncing, setYtSyncing] = useState(false);
   const [mpStatus, setMpStatus] = useState<any>(null);
+  const [mpBusyPlat, setMpBusyPlat] = useState<string | null>(null);
+
+  // مفتاح YouTube API الشخصي
+  const [apiKeySheetOpen, setApiKeySheetOpen] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [savingApiKey, setSavingApiKey] = useState(false);
+
   const [toast, setToast] = useState("");
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3000);
-  };
+    setTimeout(() => setToast(""), 3500);
+  }, []);
+
+  const refreshConnections = useCallback(async () => {
+    const [yt, mp] = await Promise.all([
+      youtubeOAuthApi.getStatus().catch(() => null),
+      multiPlatformApi.getStatus().catch(() => null),
+    ]);
+    if (yt) setYtStatus(yt);
+    if (mp) setMpStatus(mp);
+  }, []);
 
   useEffect(() => {
     const current = getUser();
@@ -52,10 +90,23 @@ export default function AccountPage() {
     }
     setUser(current);
     profileApi.get().then((fresh) => fresh && setUser(fresh)).catch(() => {});
-    youtubeOAuthApi.getStatus().then((st) => st && setYtStatus(st)).catch(() => {});
-    multiPlatformApi.getStatus().then((st) => st && setMpStatus(st)).catch(() => {});
+    refreshConnections();
 
     if (typeof window !== "undefined") {
+      // قراءة نتيجة رجوع OAuth من المتصفح
+      const params = new URLSearchParams(window.location.search);
+      const oauthResult = params.get("oauth");
+      const oauthPlatform = params.get("platform");
+      if (oauthResult === "success") {
+        const pname = PLATFORM_NAMES[oauthPlatform || ""] || oauthPlatform || "الحساب";
+        showToast(`تم ربط ${pname} بنجاح`);
+        router.replace("/account", { scroll: false });
+      } else if (oauthResult === "error") {
+        const pname = PLATFORM_NAMES[oauthPlatform || ""] || oauthPlatform || "الحساب";
+        showToast(`تعذر إتمام ربط ${pname} — حاول مجدداً`);
+        router.replace("/account", { scroll: false });
+      }
+
       if ("Notification" in window) {
         setNotifPerm(Notification.permission);
       } else {
@@ -69,7 +120,7 @@ export default function AccountPage() {
       window.addEventListener("beforeinstallprompt", handleBeforeInstall);
       return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
     }
-  }, [router]);
+  }, [router, refreshConnections, showToast]);
 
   const handleRequestNotif = async () => {
     if (!("Notification" in window)) return;
@@ -109,17 +160,62 @@ export default function AccountPage() {
     }
   };
 
+  const handleSyncYouTube = async (connId: number) => {
+    setYtSyncing(true);
+    try {
+      const res = await youtubeOAuthApi.syncNow(connId);
+      showToast(res?.message || "تم تحديث تحليلات يوتيوب بنجاح");
+      await refreshConnections();
+    } catch (err: any) {
+      showToast(err?.message || "تعذر تحديث التحليلات الآن");
+    } finally {
+      setYtSyncing(false);
+    }
+  };
+
   const handleDisconnectYouTube = async (connId: number) => {
     setYtBusy(true);
     try {
       const res = await youtubeOAuthApi.disconnect(connId);
       showToast(res.message || "تم فصل الربط مع حفظ البيانات");
-      const fresh = await youtubeOAuthApi.getStatus();
-      setYtStatus(fresh);
+      await refreshConnections();
     } catch (err: any) {
       showToast(err?.message || "تعذر فصل الربط");
     } finally {
       setYtBusy(false);
+    }
+  };
+
+  const handleSaveApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingApiKey(true);
+    try {
+      const updated = await profileApi.update({
+        youtube_api_key: apiKeyInput.trim() ? apiKeyInput.trim() : null,
+      });
+      setUser(updated);
+      setApiKeyInput("");
+      setApiKeySheetOpen(false);
+      showToast("تم حفظ إعداد مفتاح YouTube API");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر تحديث المفتاح");
+    } finally {
+      setSavingApiKey(false);
+    }
+  };
+
+  const handleClearApiKey = async () => {
+    setSavingApiKey(true);
+    try {
+      const updated = await profileApi.update({ youtube_api_key: null });
+      setUser(updated);
+      setApiKeyInput("");
+      setApiKeySheetOpen(false);
+      showToast("تم مسح المفتاح الشخصي");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر مسح المفتاح");
+    } finally {
+      setSavingApiKey(false);
     }
   };
 
@@ -166,26 +262,34 @@ export default function AccountPage() {
     router.push("/auth/login");
   };
 
+  const activeYt = (ytStatus?.connections || []).find(
+    (c: any) => c.auth_mode === "oauth" && c.status === "active"
+  );
+  const ytSummary = ytStatus?.analytics_summary;
+
   return (
     <div className="min-h-screen bg-[#050505] text-[#FFFFFF] pb-24">
-      <AppBar title="حسابي" />
+      <AppBar title="حسابي" subtitle="البيانات الشخصية · ربط المنصات · الإعدادات" />
       <Toast message={toast} />
 
-      <div className="p-4 space-y-3">
-        {/* 2. الهوية */}
-        <Card className="flex items-center gap-3">
-          <div className="w-[44px] h-[44px] rounded-[999px] bg-[#1D1D1D] border border-[#2A2A2A] flex items-center justify-center text-[16px] font-bold text-[#C4FF00] shrink-0">
-            {user?.name ? user.name[0] : "م"}
+      <div className="p-4 space-y-3.5">
+        {/* 1. الهوية */}
+        <Card className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-[46px] h-[46px] rounded-[999px] bg-[#1D1D1D] border border-[#C4FF00]/40 flex items-center justify-center text-[17px] font-black text-[#C4FF00] shrink-0">
+              {user?.name ? user.name[0] : "م"}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[15px] font-bold text-[#FFFFFF] truncate">{user?.name || "المستخدم"}</p>
+              <p className="text-[11px] font-semibold text-[#9A9A9A] truncate" dir="ltr">
+                {user?.email || ""}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-[15px] font-bold text-[#FFFFFF] truncate">{user?.name || "المستخدم"}</p>
-            <p className="text-[11px] font-semibold text-[#9A9A9A] truncate" dir="ltr">
-              {user?.email || ""}
-            </p>
-          </div>
+          {activeYt && <Badge tone="emerald">قناة موثّقة</Badge>}
         </Card>
 
-        {/* 3. الفلوس */}
+        {/* 2. الفلوس */}
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-bold text-[#FFFFFF]">الفلوس</h2>
@@ -211,7 +315,210 @@ export default function AccountPage() {
           </div>
         </Card>
 
-        {/* 4. الإشعارات (3 حالات فقط من Notification.permission) */}
+        {/* 3. ربط قناة يوتيوب الرسمية (OAuth 2.0 + Sync Now) */}
+        <section className={activeYt ? "vanta-hero-card p-4 space-y-3" : "bg-[#141414] border border-[#2A2A2A] rounded-[12px] p-4 space-y-3"}>
+          <SectionHeader
+            icon={<PlaySquare className="w-4 h-4" />}
+            title="ربط قناة يوتيوب (OAuth)"
+            subtitle={
+              activeYt
+                ? activeYt.account_name || activeYt.account_handle || activeYt.external_account_id
+                : "صلاحية قراءة فقط لعرض CTR وImpressions ومدة المشاهدة"
+            }
+            action={
+              activeYt ? (
+                <Badge tone="emerald">
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>متصل</span>
+                </Badge>
+              ) : (
+                <Badge tone="neutral">غير مربوط</Badge>
+              )
+            }
+          />
+
+          {activeYt ? (
+            <div className="space-y-3">
+              {ytSummary?.videos_count > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  <MetricTile
+                    label="الظهور"
+                    value={formatNumber(ytSummary.total_impressions || 0)}
+                  />
+                  <MetricTile
+                    label="CTR"
+                    value={ytSummary.avg_ctr !== null ? `${ytSummary.avg_ctr}%` : "—"}
+                    accent
+                  />
+                  <MetricTile
+                    label="AVD"
+                    value={ytSummary.avg_watch_sec !== null ? `${ytSummary.avg_watch_sec}ث` : "—"}
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={ytSyncing}
+                  onClick={() => handleSyncYouTube(activeYt.id)}
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[#C4FF00] text-[#050505] text-[12px] font-black flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${ytSyncing ? "animate-spin" : ""}`} />
+                  <span>{ytSyncing ? "جاري السحب..." : "تحديث التحليلات الآن"}</span>
+                </button>
+                <Link
+                  href="/goals/studio?tab=intelligence"
+                  className="min-h-[42px] px-3 rounded-[10px] bg-[#161616] border border-[#2E2E2E] hover:border-[#C4FF00]/60 text-[12px] font-bold text-[#FFFFFF] flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-[#C4FF00]" />
+                  <span>افتح ذكاء القناة</span>
+                </Link>
+              </div>
+
+              <button
+                type="button"
+                disabled={ytBusy}
+                onClick={() => handleDisconnectYouTube(activeYt.id)}
+                className="w-full py-2 text-[11px] font-bold text-[#9A9A9A] hover:text-[#FB7185] transition-colors"
+              >
+                فصل الربط (مع الحفاظ على السجل التاريخي)
+              </button>
+            </div>
+          ) : (
+            <PrimaryButton loading={ytBusy} onClick={handleConnectYouTube}>
+              <Link2 className="w-4 h-4" />
+              <span>ربط قناة يوتيوب الآن</span>
+            </PrimaryButton>
+          )}
+        </section>
+
+        {/* 4. منصات المحتوى الإضافية (Instagram / Facebook / TikTok) */}
+        <Card className="space-y-3">
+          <SectionHeader
+            icon={<Globe className="w-4 h-4" />}
+            title="منصات المحتوى الأخرى"
+            subtitle="توحيد الأداء عبر Z_bucket دون خلط أرقام المنصات"
+          />
+          <div className="divide-y divide-[#2A2A2A] text-[13px]">
+            {(["instagram", "facebook", "tiktok"] as const).map((plat) => {
+              const enabled = Boolean(mpStatus?.flags?.[plat]);
+              const activeConn = (mpStatus?.connections || []).find(
+                (c: any) => c.platform === plat && c.status === "active"
+              );
+              const label = PLATFORM_NAMES[plat];
+              const busy = mpBusyPlat === plat;
+
+              return (
+                <div key={plat} className="py-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#FFFFFF] font-bold">{label}</span>
+                      {activeConn ? (
+                        <Badge tone="emerald">متصل</Badge>
+                      ) : !enabled ? (
+                        <Badge tone="neutral">قريباً</Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#9A9A9A] truncate mt-0.5">
+                      {activeConn
+                        ? activeConn.account_name || activeConn.external_account_id
+                        : enabled
+                          ? "جاهز للربط الآن"
+                          : "موقوف حالياً حتى تفعيل التطبيق للمنصة"}
+                    </p>
+                  </div>
+
+                  {activeConn ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setMpBusyPlat(plat);
+                          try {
+                            const res = await multiPlatformApi.syncNow(plat, activeConn.id);
+                            showToast(res?.message || `تم تحديث ${label}`);
+                            await refreshConnections();
+                          } catch (err: any) {
+                            showToast(err?.message || `تعذر تحديث ${label}`);
+                          } finally {
+                            setMpBusyPlat(null);
+                          }
+                        }}
+                        className="h-[32px] px-2.5 rounded-[8px] bg-[#1D1D1D] border border-[#2E2E2E] text-[11px] font-bold text-[#C4FF00] flex items-center gap-1"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
+                        <span>تحديث</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setMpBusyPlat(plat);
+                          try {
+                            await multiPlatformApi.disconnect(plat, activeConn.id);
+                            await refreshConnections();
+                            showToast(`تم فصل ${label} مع حفظ التاريخ`);
+                          } finally {
+                            setMpBusyPlat(null);
+                          }
+                        }}
+                        className="h-[32px] px-2.5 rounded-[8px] border border-[#FF2357]/30 text-[11px] font-bold text-[#FB7185]"
+                      >
+                        فصل
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!enabled || busy}
+                      onClick={async () => {
+                        setMpBusyPlat(plat);
+                        try {
+                          const d = await multiPlatformApi.getConnectUrl(plat);
+                          if (d?.auth_url && typeof window !== "undefined") {
+                            window.location.href = d.auth_url;
+                          }
+                        } catch (err: any) {
+                          showToast(err?.message || "الربط غير متاح حالياً");
+                        } finally {
+                          setMpBusyPlat(null);
+                        }
+                      }}
+                      className={`min-h-[34px] px-3 rounded-[9px] text-[12px] font-bold shrink-0 ${
+                        enabled
+                          ? "bg-[#C4FF00] text-[#050505]"
+                          : "bg-[#1A1A1A] text-[#666666] cursor-not-allowed"
+                      }`}
+                    >
+                      {enabled ? "ربط" : "معطّل"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        {/* 5. مفتاح YouTube API الشخصي (اختياري لحصة أعلى في البحث) */}
+        <Card className="space-y-2.5">
+          <SectionHeader
+            icon={<KeyRound className="w-4 h-4" />}
+            title="مفتاح YouTube API الشخصي"
+            subtitle="اختياري — يعطيك حصة يومية مستقلة لبحث الترند وفحص القنوات"
+            action={
+              <Badge tone={user?.has_youtube_key ? "emerald" : "neutral"}>
+                {user?.has_youtube_key ? "مفعّل" : "المفتاح العام"}
+              </Badge>
+            }
+          />
+          <SecondaryButton onClick={() => setApiKeySheetOpen(true)}>
+            {user?.has_youtube_key ? "تغيير أو حذف المفتاح" : "إضافة مفتاح شخصي (اختياري)"}
+          </SecondaryButton>
+        </Card>
+
+        {/* 6. الإشعارات */}
         <Card className="space-y-3">
           <h2 className="text-[15px] font-bold text-[#FFFFFF]">الإشعارات</h2>
           {notifPerm === "default" && (
@@ -237,103 +544,7 @@ export default function AccountPage() {
           )}
         </Card>
 
-        {/* 4.5 ربط قناة يوتيوب الرسمية (OAuth 2.0) */}
-        <Card className="space-y-3">
-          <h2 className="text-[15px] font-bold text-[#FFFFFF]">ربط قناة يوتيوب (OAuth)</h2>
-          {(() => {
-            const activeYt = (ytStatus?.connections || []).find(
-              (c: any) => c.auth_mode === "oauth" && c.status === "active"
-            );
-            if (activeYt) {
-              return (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="text-[#FFFFFF] font-bold">{activeYt.account_name || activeYt.account_handle || activeYt.external_account_id}</span>
-                    <span className="text-[#00BB7F] font-semibold">متصل رسمياً ✅</span>
-                  </div>
-                  <p className="text-[11px] text-[#9A9A9A]">
-                    متاح سحب CTR وImpressions ومتوسط وقت المشاهدة (AVD) وتصنيف Shorts بدقة.
-                  </p>
-                  <SecondaryButton disabled={ytBusy} onClick={() => handleDisconnectYouTube(activeYt.id)}>
-                    فصل الربط (مع حفظ التاريخ)
-                  </SecondaryButton>
-                </div>
-              );
-            }
-            return (
-              <div className="space-y-2.5">
-                <p className="text-[12px] text-[#9A9A9A]">
-                  اربط قناتك بصلاحية قراءة فقط لعرض CTR وImpressions ومدة المشاهدة.
-                </p>
-                <SecondaryButton disabled={ytBusy} onClick={handleConnectYouTube}>
-                  {ytBusy ? "جاري التجهيز..." : "ربط قناة يوتيوب"}
-                </SecondaryButton>
-              </div>
-            );
-          })()}
-        </Card>
-
-        {/* 4.6 منصات المحتوى الإضافية (Instagram / Facebook / TikTok) */}
-        <Card className="space-y-3">
-          <h2 className="text-[15px] font-bold text-[#FFFFFF]">ربط المنصات الأخرى</h2>
-          <div className="divide-y divide-[#2A2A2A] text-[13px]">
-            {(["instagram", "facebook", "tiktok"] as const).map((plat) => {
-              const enabled = Boolean(mpStatus?.flags?.[plat]);
-              const activeConn = (mpStatus?.connections || []).find(
-                (c: any) => c.platform === plat && c.status === "active"
-              );
-              const label = plat === "instagram" ? "إنستجرام" : plat === "facebook" ? "فيسبوك" : "تيك توك";
-              return (
-                <div key={plat} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[#FFFFFF] font-bold block">{label}</span>
-                    <span className="text-[11px] text-[#9A9A9A]">
-                      {activeConn
-                        ? `متصل (${activeConn.account_name || activeConn.external_account_id})`
-                        : enabled
-                          ? "جاهز للربط"
-                          : "موقوف لحين اعتماد مراجعة المنصة"}
-                    </span>
-                  </div>
-                  {activeConn ? (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await multiPlatformApi.disconnect(plat, activeConn.id);
-                        const fresh = await multiPlatformApi.getStatus();
-                        setMpStatus(fresh);
-                        showToast(`تم فصل ${label} مع حفظ التاريخ`);
-                      }}
-                      className="text-[11px] font-bold text-[#FF2357]"
-                    >
-                      فصل
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!enabled}
-                      onClick={async () => {
-                        try {
-                          const d = await multiPlatformApi.getConnectUrl(plat);
-                          if (d?.auth_url && typeof window !== "undefined") {
-                            window.location.href = d.auth_url;
-                          }
-                        } catch (err: any) {
-                          showToast(err?.message || "الربط غير متاح حالياً");
-                        }
-                      }}
-                      className={`text-[11px] font-bold ${enabled ? "text-[#C4FF00]" : "text-[#666666]"}`}
-                    >
-                      {enabled ? "ربط" : "قريباً"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        {/* 5. التطبيق */}
+        {/* 7. التطبيق */}
         <Card className="space-y-2">
           <h2 className="text-[15px] font-bold text-[#FFFFFF]">التطبيق</h2>
           <div className="divide-y divide-[#2A2A2A] text-[14px]">
@@ -349,12 +560,12 @@ export default function AccountPage() {
             )}
             <div className="py-2 flex items-center justify-between font-display tabular-nums">
               <span className="text-[#9A9A9A]">الإصدار</span>
-              <span className="text-[#FFFFFF]">1.0.0</span>
+              <span className="text-[#FFFFFF]">1.2.0</span>
             </div>
           </div>
         </Card>
 
-        {/* 6. قانوني وبياناتي */}
+        {/* 8. قانوني وبياناتي */}
         <Card className="space-y-1">
           <h2 className="text-[15px] font-bold text-[#FFFFFF] pb-1">قانوني وبياناتي</h2>
           <div className="divide-y divide-[#2A2A2A] text-[14px]">
@@ -390,7 +601,7 @@ export default function AccountPage() {
           </div>
         </Card>
 
-        {/* 7. تسجيل الخروج */}
+        {/* 9. تسجيل الخروج */}
         <SecondaryButton onClick={() => setLogoutSheetOpen(true)}>تسجيل الخروج</SecondaryButton>
       </div>
 
@@ -404,6 +615,36 @@ export default function AccountPage() {
           showToast("تم تحديث المرتب");
         }}
       />
+
+      <Sheet
+        open={apiKeySheetOpen}
+        onClose={() => setApiKeySheetOpen(false)}
+        title="مفتاح YouTube API الشخصي"
+      >
+        <p className="text-[12px] text-[#9A9A9A] leading-relaxed">
+          المفتاح يتخزّن مشفّراً بالكامل في حسابك ويُستخدم فقط لطلباتك البحثية لحمايتك من نفاد الحصة العامة.
+        </p>
+        <form onSubmit={handleSaveApiKey} className="space-y-3">
+          <FormField label="أدخل المفتاح الجديد (AIza...)">
+            <input
+              type="password"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder="AIzaSy..."
+              dir="ltr"
+              className="w-full h-[46px] px-3 bg-transparent text-[13px] text-[#FFFFFF] outline-none"
+            />
+          </FormField>
+          <PrimaryButton type="submit" loading={savingApiKey} disabled={!apiKeyInput.trim()}>
+            حفظ المفتاح المشفّر
+          </PrimaryButton>
+          {user?.has_youtube_key && (
+            <SecondaryButton disabled={savingApiKey} onClick={handleClearApiKey}>
+              حذف المفتاح والعودة للنظام العام
+            </SecondaryButton>
+          )}
+        </form>
+      </Sheet>
 
       <Sheet
         open={howToOpenNotif}
