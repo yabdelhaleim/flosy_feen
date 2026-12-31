@@ -195,6 +195,12 @@ class MultiPlatformOAuthController extends Controller
             ]
         );
 
+        if (!$request->expectsJson()) {
+            $frontendUrl = rtrim((string) config('app.url', 'https://floseyfeen.remotelly1.site'), '/');
+
+            return redirect()->away($frontendUrl . "/account?oauth=success&platform={$platform}");
+        }
+
         return response()->json([
             'status'  => 'success',
             'message' => "تم ربط حساب {$platform} بنجاح ✅",

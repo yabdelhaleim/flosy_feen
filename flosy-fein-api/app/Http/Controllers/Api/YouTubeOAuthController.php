@@ -135,6 +135,12 @@ class YouTubeOAuthController extends Controller
             ], $attrs));
         }
 
+        if (!$request->expectsJson()) {
+            $frontendUrl = rtrim((string) config('app.url', 'https://floseyfeen.remotelly1.site'), '/');
+
+            return redirect()->away($frontendUrl . '/account?oauth=success&platform=youtube');
+        }
+
         return response()->json([
             'status'  => 'success',
             'message' => 'تم ربط قناة يوتيوب الرسمية بنجاح ✅',
