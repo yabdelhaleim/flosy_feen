@@ -36,13 +36,29 @@ return [
     ],
 
     'google' => [
-        'client_id'     => env('GOOGLE_CLIENT_ID'),
-        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'redirect'      => env('GOOGLE_REDIRECT_URI'),
+        'client_id'        => env('GOOGLE_CLIENT_ID'),
+        'client_secret'    => env('GOOGLE_CLIENT_SECRET'),
+        'redirect'         => env('GOOGLE_REDIRECT_URI'),
+        'youtube_redirect' => env('GOOGLE_YOUTUBE_OAUTH_REDIRECT'),
+    ],
+
+    'meta' => [
+        'app_id'     => env('META_APP_ID'),
+        'app_secret' => env('META_APP_SECRET'),
+    ],
+
+    'tiktok' => [
+        'client_key'    => env('TIKTOK_CLIENT_KEY'),
+        'client_secret' => env('TIKTOK_CLIENT_SECRET'),
     ],
 
     'youtube' => [
         'key' => env('YOUTUBE_API_KEY'),
+    ],
+
+    'gemini' => [
+        'assistant_key' => env('GEMINI_ASSISTANT_KEY'),
+        'model' => env('GEMINI_ASSISTANT_MODEL', 'gemini-2.0-flash'),
     ],
 
 ];

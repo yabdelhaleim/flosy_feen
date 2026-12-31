@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { authApi, getUser, profileApi } from "@/lib/api";
+import { authApi, getUser, multiPlatformApi, profileApi, youtubeOAuthApi } from "@/lib/api";
 import { formatMoney } from "@/lib/formatters";
 import { toLocalDateString } from "@/lib/vanta";
 import {
@@ -35,6 +35,9 @@ export default function AccountPage() {
   const [deleting, setDeleting] = useState(false);
 
   const [logoutSheetOpen, setLogoutSheetOpen] = useState(false);
+  const [ytStatus, setYtStatus] = useState<any>(null);
+  const [ytBusy, setYtBusy] = useState(false);
+  const [mpStatus, setMpStatus] = useState<any>(null);
   const [toast, setToast] = useState("");
   const showToast = (msg: string) => {
     setToast(msg);
@@ -49,6 +52,8 @@ export default function AccountPage() {
     }
     setUser(current);
     profileApi.get().then((fresh) => fresh && setUser(fresh)).catch(() => {});
+    youtubeOAuthApi.getStatus().then((st) => st && setYtStatus(st)).catch(() => {});
+    multiPlatformApi.getStatus().then((st) => st && setMpStatus(st)).catch(() => {});
 
     if (typeof window !== "undefined") {
       if ("Notification" in window) {
@@ -88,6 +93,34 @@ export default function AccountPage() {
     installPrompt.prompt();
     await installPrompt.userChoice;
     setInstallPrompt(null);
+  };
+
+  const handleConnectYouTube = async () => {
+    setYtBusy(true);
+    try {
+      const data = await youtubeOAuthApi.getConnectUrl();
+      if (data?.auth_url && typeof window !== "undefined") {
+        window.location.href = data.auth_url;
+      }
+    } catch (err: any) {
+      showToast(err?.message || "تعذر بدء ربط Google OAuth");
+    } finally {
+      setYtBusy(false);
+    }
+  };
+
+  const handleDisconnectYouTube = async (connId: number) => {
+    setYtBusy(true);
+    try {
+      const res = await youtubeOAuthApi.disconnect(connId);
+      showToast(res.message || "تم فصل الربط مع حفظ البيانات");
+      const fresh = await youtubeOAuthApi.getStatus();
+      setYtStatus(fresh);
+    } catch (err: any) {
+      showToast(err?.message || "تعذر فصل الربط");
+    } finally {
+      setYtBusy(false);
+    }
   };
 
   const handleExport = async () => {
@@ -202,6 +235,102 @@ export default function AccountPage() {
           {notifPerm === "unsupported" && (
             <p className="text-[13px] text-[#9A9A9A]">المتصفح الحالي لا يدعم الإشعارات.</p>
           )}
+        </Card>
+
+        {/* 4.5 ربط قناة يوتيوب الرسمية (OAuth 2.0) */}
+        <Card className="space-y-3">
+          <h2 className="text-[15px] font-bold text-[#FFFFFF]">ربط قناة يوتيوب (OAuth)</h2>
+          {(() => {
+            const activeYt = (ytStatus?.connections || []).find(
+              (c: any) => c.auth_mode === "oauth" && c.status === "active"
+            );
+            if (activeYt) {
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span className="text-[#FFFFFF] font-bold">{activeYt.account_name || activeYt.account_handle || activeYt.external_account_id}</span>
+                    <span className="text-[#00BB7F] font-semibold">متصل رسمياً ✅</span>
+                  </div>
+                  <p className="text-[11px] text-[#9A9A9A]">
+                    متاح سحب CTR وImpressions ومتوسط وقت المشاهدة (AVD) وتصنيف Shorts بدقة.
+                  </p>
+                  <SecondaryButton disabled={ytBusy} onClick={() => handleDisconnectYouTube(activeYt.id)}>
+                    فصل الربط (مع حفظ التاريخ)
+                  </SecondaryButton>
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-2.5">
+                <p className="text-[12px] text-[#9A9A9A]">
+                  اربط قناتك بصلاحية قراءة فقط لعرض CTR وImpressions ومدة المشاهدة.
+                </p>
+                <SecondaryButton disabled={ytBusy} onClick={handleConnectYouTube}>
+                  {ytBusy ? "جاري التجهيز..." : "ربط قناة يوتيوب"}
+                </SecondaryButton>
+              </div>
+            );
+          })()}
+        </Card>
+
+        {/* 4.6 منصات المحتوى الإضافية (Instagram / Facebook / TikTok) */}
+        <Card className="space-y-3">
+          <h2 className="text-[15px] font-bold text-[#FFFFFF]">ربط المنصات الأخرى</h2>
+          <div className="divide-y divide-[#2A2A2A] text-[13px]">
+            {(["instagram", "facebook", "tiktok"] as const).map((plat) => {
+              const enabled = Boolean(mpStatus?.flags?.[plat]);
+              const activeConn = (mpStatus?.connections || []).find(
+                (c: any) => c.platform === plat && c.status === "active"
+              );
+              const label = plat === "instagram" ? "إنستجرام" : plat === "facebook" ? "فيسبوك" : "تيك توك";
+              return (
+                <div key={plat} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[#FFFFFF] font-bold block">{label}</span>
+                    <span className="text-[11px] text-[#9A9A9A]">
+                      {activeConn
+                        ? `متصل (${activeConn.account_name || activeConn.external_account_id})`
+                        : enabled
+                          ? "جاهز للربط"
+                          : "موقوف لحين اعتماد مراجعة المنصة"}
+                    </span>
+                  </div>
+                  {activeConn ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await multiPlatformApi.disconnect(plat, activeConn.id);
+                        const fresh = await multiPlatformApi.getStatus();
+                        setMpStatus(fresh);
+                        showToast(`تم فصل ${label} مع حفظ التاريخ`);
+                      }}
+                      className="text-[11px] font-bold text-[#FF2357]"
+                    >
+                      فصل
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!enabled}
+                      onClick={async () => {
+                        try {
+                          const d = await multiPlatformApi.getConnectUrl(plat);
+                          if (d?.auth_url && typeof window !== "undefined") {
+                            window.location.href = d.auth_url;
+                          }
+                        } catch (err: any) {
+                          showToast(err?.message || "الربط غير متاح حالياً");
+                        }
+                      }}
+                      className={`text-[11px] font-bold ${enabled ? "text-[#C4FF00]" : "text-[#666666]"}`}
+                    >
+                      {enabled ? "ربط" : "قريباً"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </Card>
 
         {/* 5. التطبيق */}

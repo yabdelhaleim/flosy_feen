@@ -329,6 +329,145 @@ export const studioApi = {
     });
     return res;
   },
+  getRecommendations: async (status?: string) => {
+    const q = status ? `?status=${encodeURIComponent(status)}` : "";
+    const res = await request(`/studio/recommendations${q}`);
+    return res.data;
+  },
+  saveRecommendation: async (payload: {
+    platform?: string;
+    target_format: string;
+    duration_bucket?: string;
+    topic_label: string;
+    edited_title?: string;
+    angle_tag?: string;
+    hook_pattern?: string;
+    title_candidates_json?: any[];
+    script_outline_json?: string[];
+    opportunity_score?: number;
+    confidence_score?: number;
+    reasons_json?: string[];
+  }) => {
+    const res = await request("/studio/recommendations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return res;
+  },
+  rejectRecommendation: async (id: number, rejectionReason?: string) => {
+    const res = await request(`/studio/recommendations/${id}/reject`, {
+      method: "POST",
+      body: JSON.stringify(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+    });
+    return res;
+  },
+  convertRecommendationToGoal: async (id: number, title?: string) => {
+    const res = await request(`/studio/recommendations/${id}/to-goal`, {
+      method: "POST",
+      body: JSON.stringify(title ? { title } : {}),
+    });
+    return res;
+  },
+  getFeedbackSummary: async () => {
+    const res = await request("/studio/recommendations/feedback-summary");
+    return res.data;
+  },
+  scanMatches: async () => {
+    const res = await request("/studio/recommendations/scan-matches", {
+      method: "POST",
+    });
+    return res.data;
+  },
+  confirmMatch: async (id: number, contentItemId: number) => {
+    const res = await request(`/studio/recommendations/${id}/confirm-match`, {
+      method: "POST",
+      body: JSON.stringify({ content_item_id: contentItemId }),
+    });
+    return res;
+  },
+  dismissMatch: async (id: number) => {
+    const res = await request(`/studio/recommendations/${id}/dismiss-match`, {
+      method: "POST",
+    });
+    return res;
+  },
+};
+
+// 🔗 YouTube OAuth 2.0 & Official Analytics API (Phase 6)
+export const youtubeOAuthApi = {
+  getStatus: async () => {
+    const res = await request("/oauth/youtube/status");
+    return res.data;
+  },
+  getConnectUrl: async () => {
+    const res = await request("/oauth/youtube/connect");
+    return res.data;
+  },
+  syncNow: async (connectionId?: number) => {
+    const res = await request("/oauth/youtube/sync", {
+      method: "POST",
+      body: JSON.stringify(connectionId ? { connection_id: connectionId } : {}),
+    });
+    return res;
+  },
+  disconnect: async (connectionId: number) => {
+    const res = await request("/oauth/youtube/disconnect", {
+      method: "POST",
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
+    return res;
+  },
+};
+
+// 🌐 Multi-Platform OAuth Connectors & Cross-Platform Analytics (Phase 7)
+export const multiPlatformApi = {
+  getStatus: async () => {
+    const res = await request("/oauth/platforms/status");
+    return res.data;
+  },
+  getConnectUrl: async (platform: "instagram" | "facebook" | "tiktok") => {
+    const res = await request(`/oauth/platforms/${platform}/connect`);
+    return res.data;
+  },
+  syncNow: async (platform: "instagram" | "facebook" | "tiktok", connectionId?: number) => {
+    const res = await request(`/oauth/platforms/${platform}/sync`, {
+      method: "POST",
+      body: JSON.stringify(connectionId ? { connection_id: connectionId } : {}),
+    });
+    return res;
+  },
+  disconnect: async (platform: "instagram" | "facebook" | "tiktok", connectionId: number) => {
+    const res = await request(`/oauth/platforms/${platform}/disconnect`, {
+      method: "POST",
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
+    return res;
+  },
+};
+
+// 💼 Brand Fit Commercial Readiness API (Phase 8 — Non-Offer)
+export const brandFitApi = {
+  evaluate: async () => {
+    const res = await request("/intelligence/brand-fit");
+    return res.data;
+  },
+};
+
+// 🔮 Evidence-Gated Predictive Intelligence & Funnel Calibration (Phase 9)
+export const predictiveApi = {
+  get: async (platform = "youtube") => {
+    const res = await request(`/intelligence/predictions?platform=${encodeURIComponent(platform)}`);
+    return res.data;
+  },
+};
+
+// 📢 Verified Active Advertising Opportunities (Phase 10)
+export const activeAdsApi = {
+  list: async (platform?: string) => {
+    const q = platform ? `?platform=${encodeURIComponent(platform)}` : "";
+    const res = await request(`/intelligence/active-ads${q}`);
+    return res.data;
+  },
 };
 
 // 🚀 Unified Growth Co-Pilot & Study Summarizer API

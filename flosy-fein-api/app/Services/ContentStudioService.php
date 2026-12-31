@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Goal;
 use App\Models\GoalTask;
 use App\Models\User;
+use App\Services\Intelligence\ArabicTopicNlpService;
+use App\Services\Intelligence\ContentStrategyPlanner;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +15,10 @@ use Illuminate\Support\Facades\Http;
 class ContentStudioService
 {
     private const CACHE_TTL_SECONDS = 1800; // 30 دقيقة كاش لتقليل استهلاك الحصة
+
+    public function __construct(protected ?ArabicTopicNlpService $topicNlp = null)
+    {
+    }
 
     /**
      * اختيار مفتاح YouTube API (أولوية لمفتاح المستخدم المشفر ثم مفتاح السيرفر)
@@ -73,7 +79,7 @@ class ContentStudioService
         $avgEngagement = !empty($videos) ? round(collect($videos)->avg('engagement_rate'), 2) : 0;
         $topOutlier = !empty($videos) ? collect($videos)->sortByDesc('opportunity_score')->first() : null;
 
-        return [
+        $payload = [
             'keyword' => $keyword,
             'region' => $region,
             'mode' => $usedMode,
@@ -90,6 +96,25 @@ class ContentStudioService
             'ideas' => $ideas,
             'trends' => array_slice($googleTrends, 0, 8),
         ];
+
+        if (config('intelligence.v2_opportunity_enabled')) {
+            $planner = app(ContentStrategyPlanner::class);
+            $v2 = $planner->buildStrategyBriefs(
+                $user,
+                $keyword,
+                $powerKeywords,
+                $suggestions,
+                $googleTrends,
+                $videos,
+                $format,
+                $this
+            );
+            $payload['opportunity'] = $v2['opportunity'];
+            $payload['strategy_briefs'] = $v2['strategy_briefs'];
+            $payload['filtered_duplicates_count'] = $v2['filtered_duplicates_count'];
+        }
+
+        return $payload;
     }
 
     /**
@@ -392,6 +417,12 @@ class ContentStudioService
      */
     private function extractPowerKeywords(string $baseKeyword, array $videos, array $suggestions): array
     {
+        if (config('intelligence.v2_metrics_enabled')) {
+            $nlp = $this->topicNlp ?? app(ArabicTopicNlpService::class);
+
+            return $nlp->extractPowerKeywords($baseKeyword, $videos, $suggestions);
+        }
+
         $stopwords = [
             'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'التي', 'الذي',
             'و', 'أو', 'او', 'ما', 'لا', 'لم', 'لن', 'كل', 'بعد', 'قبل', 'كيف', 'لماذا',
@@ -578,7 +609,12 @@ class ContentStudioService
             $query['forHandle'] = ltrim($identifier['value'], '@');
         }
 
-        $chRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/channels', $query);
+        try {
+            $chRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/channels', $query);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            $safeMsg = preg_replace('/([?&]key=)[^&\s"\')]+/i', '$1[REDACTED]', $e->getMessage()) ?? 'connection error';
+            throw new \RuntimeException('تعذر الاتصال بواجهة YouTube API: ' . $safeMsg, 503);
+        }
         $channel = $chRes->json('items.0');
         if (!$channel) {
             return null;
@@ -593,32 +629,44 @@ class ContentStudioService
         $videos = [];
 
         if ($uploadsPlaylist) {
-            $plRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/playlistItems', [
-                'part' => 'snippet',
-                'playlistId' => $uploadsPlaylist,
-                'maxResults' => 30,
-                'key' => $apiKey,
-            ]);
-            $vIds = collect($plRes->json('items') ?? [])->pluck('snippet.resourceId.videoId')->filter()->all();
-            if (!empty($vIds)) {
-                $vRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/videos', [
-                    'part' => 'statistics,snippet,contentDetails',
-                    'id' => implode(',', $vIds),
-                    'key' => $apiKey,
+            try {
+                $plRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/playlistItems', [
+                    'part'       => 'snippet',
+                    'playlistId' => $uploadsPlaylist,
+                    'maxResults' => 30,
+                    'key'        => $apiKey,
                 ]);
+                $vIds = collect($plRes->json('items') ?? [])->pluck('snippet.resourceId.videoId')->filter()->all();
+                if (!empty($vIds)) {
+                    $vRes = Http::timeout(8)->get('https://www.googleapis.com/youtube/v3/videos', [
+                        'part' => 'statistics,snippet,contentDetails',
+                        'id'   => implode(',', $vIds),
+                        'key'  => $apiKey,
+                    ]);
+                } else {
+                    $vRes = null;
+                }
+            } catch (\Illuminate\Http\Client\ConnectionException $e) {
+                $safeMsg = preg_replace('/([?&]key=)[^&\s"\')]+/i', '$1[REDACTED]', $e->getMessage()) ?? 'connection error';
+                throw new \RuntimeException('تعذر جلب فيديوهات القناة من YouTube API: ' . $safeMsg, 503);
+            }
+            if ($vRes) {
                 foreach ($vRes->json('items') ?? [] as $v) {
                     $views = (int) ($v['statistics']['viewCount'] ?? 0);
                     $likes = (int) ($v['statistics']['likeCount'] ?? 0);
                     $comments = (int) ($v['statistics']['commentCount'] ?? 0);
-                    $publishedAt = Carbon::parse($v['snippet']['publishedAt']);
+                    $publishedAt = Carbon::parse($v['snippet']['publishedAt'])->utc();
                     $durationIso = $v['contentDetails']['duration'] ?? '';
                     $durationSec = $this->parseIsoDurationSeconds($durationIso);
+                    $ageHours = round(max(0, (Carbon::now('UTC')->getTimestamp() - $publishedAt->getTimestamp()) / 3600.0), 2);
 
                     $videos[] = [
                         'id' => $v['id'],
                         'title' => $v['snippet']['title'] ?? '',
                         'thumbnail' => $v['snippet']['thumbnails']['medium']['url'] ?? '',
                         'published_at' => $publishedAt->toDateString(),
+                        'published_at_iso' => $publishedAt->toIso8601String(),
+                        'age_hours' => $ageHours,
                         'published_hour' => $publishedAt->hour,
                         'duration_seconds' => $durationSec,
                         'views' => $views,
@@ -691,11 +739,14 @@ class ContentStudioService
                     $vId = (string) ($ytNs->videoId ?? '');
                     $thumb = $mediaNs->group->thumbnail ? (string) $mediaNs->group->thumbnail->attributes()['url'] : '';
 
+                    $pubDt = Carbon::parse((string) $entry->published)->utc();
                     $videos[] = [
                         'id' => $vId,
                         'title' => (string) $entry->title,
                         'thumbnail' => $thumb,
-                        'published_at' => Carbon::parse((string) $entry->published)->toDateString(),
+                        'published_at' => $pubDt->toDateString(),
+                        'published_at_iso' => $pubDt->toIso8601String(),
+                        'age_hours' => round(max(0, (Carbon::now('UTC')->getTimestamp() - $pubDt->getTimestamp()) / 3600.0), 2),
                         'views' => $views,
                         'likes' => 0,
                         'comments' => 0,

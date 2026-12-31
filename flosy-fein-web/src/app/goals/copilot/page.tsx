@@ -517,13 +517,52 @@ export default function GrowthCopilotPage() {
                 </div>
               )}
 
-              {/* 3. طبيب الفيديو الـ 48 ساعة (مع 3 عناوين بديلة أو ركوب الموجة) */}
+              {/* 3. طبيب الفيديو الـ 48 ساعة (مع دعم المراقبة المبكرة ومستوى الثقة) */}
               {detail.insights?.latest_video_check && (
                 <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <HeartPulse className="w-4 h-4 text-[#C4FF00]" />
-                    <h3 className="text-xs font-black text-white">طبيب أول 48 ساعة (آخر فيديو)</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <HeartPulse className="w-4 h-4 text-[#C4FF00]" />
+                      <h3 className="text-xs font-black text-white">
+                        {detail.insights.latest_video_check.status === "early_monitoring"
+                          ? "مراقبة مبكرة للفيديو الأخير"
+                          : "طبيب أول 48 ساعة (آخر فيديو)"}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {detail.insights.latest_video_check.status === "early_monitoring" && (
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                          مراقبة مبكرة ⏳
+                        </span>
+                      )}
+                      {detail.insights.latest_video_check.confidence && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A]">
+                          {detail.insights.latest_video_check.confidence === "high"
+                            ? "ثقة عالية"
+                            : detail.insights.latest_video_check.confidence === "medium"
+                              ? "ثقة متوسطة"
+                              : "ثقة منخفضة"}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {(detail.insights.latest_video_check.multiplier_vs_median !== undefined &&
+                    detail.insights.latest_video_check.multiplier_vs_median !== null) ||
+                  (detail.insights.latest_video_check.z_log !== undefined &&
+                    detail.insights.latest_video_check.z_log !== null) ? (
+                    <div className="flex flex-wrap gap-2 text-[10px] font-display text-[#C4FF00]">
+                      {detail.insights.latest_video_check.multiplier_vs_median !== null && (
+                        <span className="bg-[#0B0B0B] border border-[#242424] px-2.5 py-1 rounded-xl">
+                          {detail.insights.latest_video_check.multiplier_vs_median}x مقارنة بالوسيط
+                        </span>
+                      )}
+                      {detail.insights.latest_video_check.z_log !== null && (
+                        <span className="bg-[#0B0B0B] border border-[#242424] px-2.5 py-1 rounded-xl text-white">
+                          Z-Score: {detail.insights.latest_video_check.z_log}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
                   <p className="text-xs text-[#E0E0E0] leading-relaxed">
                     {detail.insights.latest_video_check.message}
                   </p>
@@ -593,10 +632,26 @@ export default function GrowthCopilotPage() {
               {/* 4. بصمة القناة (Topic DNA & Length Matrix) */}
               {detail.insights?.dna && (
                 <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <Dna className="w-4 h-4 text-[#C4FF00]" />
-                    <h3 className="text-xs font-black text-white">بصمة المحتوى الأنجح في قناتك (DNA)</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Dna className="w-4 h-4 text-[#C4FF00]" />
+                      <h3 className="text-xs font-black text-white">بصمة المحتوى الأنجح في قناتك (DNA)</h3>
+                    </div>
+                    {detail.insights.dna.confidence && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A]">
+                        {detail.insights.dna.confidence === "high"
+                          ? "ثقة عالية"
+                          : detail.insights.dna.confidence === "medium"
+                            ? "ثقة متوسطة"
+                            : "عينة صغيرة"}
+                      </span>
+                    )}
                   </div>
+                  {detail.insights.dna.excluded_unknown_count > 0 && (
+                    <p className="text-[10px] text-[#9A9A9A]">
+                      تم استبعاد {detail.insights.dna.excluded_unknown_count} فيديو بصيغة غير محددة للحفاظ على دقة مقارنة الفورمات.
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">

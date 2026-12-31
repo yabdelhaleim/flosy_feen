@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Profile\UpdateProfileRequest;
+use App\Models\ContentItem;
+use App\Models\ContentMetricSnapshotArchive;
 use App\Models\Goal;
 use App\Models\GoalReward;
 use App\Models\GoalTask;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ProfileController extends Controller
 {
@@ -73,6 +76,12 @@ class ProfileController extends Controller
         $user = $request->user();
 
         DB::transaction(function () use ($user) {
+            if (Schema::hasTable('content_metric_snapshots_archive') && Schema::hasTable('content_items')) {
+                $itemIds = ContentItem::where('user_id', $user->id)->pluck('id');
+                if ($itemIds->isNotEmpty()) {
+                    ContentMetricSnapshotArchive::whereIn('content_item_id', $itemIds)->delete();
+                }
+            }
             GoalTask::where('user_id', $user->id)->delete();
             Goal::where('user_id', $user->id)->delete();
             GoalReward::where('user_id', $user->id)->delete();

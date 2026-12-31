@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getUser, studioApi, copilotApi } from "@/lib/api";
+import { getUser, studioApi, copilotApi, youtubeOAuthApi, multiPlatformApi, brandFitApi, predictiveApi, activeAdsApi } from "@/lib/api";
 import GoalsSubNav from "@/components/GoalsSubNav";
 import GrowthWorkspaceNav from "@/components/GrowthWorkspaceNav";
 import {
@@ -34,6 +34,15 @@ export default function SmartToolsHubPage() {
   const [loadingResearch, setLoadingResearch] = useState(false);
   const [researchData, setResearchData] = useState<any>(null);
   const [convertingId, setConvertingId] = useState<number | null>(null);
+  const [savedRecs, setSavedRecs] = useState<any[]>([]);
+  const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
+  const [feedbackSummary, setFeedbackSummary] = useState<any>(null);
+  const [rejectReasonById, setRejectReasonById] = useState<Record<number, string>>({});
+  const [oauthAnalytics, setOauthAnalytics] = useState<any>(null);
+  const [crossPlatformProfile, setCrossPlatformProfile] = useState<any>(null);
+  const [brandFit, setBrandFit] = useState<any>(null);
+  const [predictions, setPredictions] = useState<any>(null);
+  const [activeAds, setActiveAds] = useState<any>(null);
 
   // 2. فاحص القنوات
   const [channelInput, setChannelInput] = useState("");
@@ -65,6 +74,13 @@ export default function SmartToolsHubPage() {
       }
       if (dom) setDomainFilter(dom);
     }
+    studioApi.getRecommendations("saved").then((list) => setSavedRecs(list || [])).catch(() => {});
+    studioApi.getFeedbackSummary().then((sum) => setFeedbackSummary(sum || null)).catch(() => {});
+    youtubeOAuthApi.getStatus().then((st) => setOauthAnalytics(st || null)).catch(() => {});
+    multiPlatformApi.getStatus().then((st) => setCrossPlatformProfile(st?.profile || null)).catch(() => {});
+    brandFitApi.evaluate().then((bf) => setBrandFit(bf || null)).catch(() => {});
+    predictiveApi.get("youtube").then((pr) => setPredictions(pr || null)).catch(() => {});
+    activeAdsApi.list().then((ads) => setActiveAds(ads || null)).catch(() => {});
   }, [router]);
 
   const showToast = (msg: string) => {
@@ -101,6 +117,91 @@ export default function SmartToolsHubPage() {
       showToast(err?.message || "تعذر إنشاء الهدف");
     } finally {
       setConvertingId(null);
+    }
+  };
+
+  const handleSaveBrief = async (brief: any) => {
+    const key = `save-${brief.angle_tag}-${brief.primary_title}`;
+    setActionBusyKey(key);
+    try {
+      const res = await studioApi.saveRecommendation({
+        platform: "youtube",
+        target_format: brief.target_format || "long",
+        duration_bucket: brief.duration_bucket,
+        topic_label: brief.topic_label || keyword,
+        edited_title: brief.primary_title,
+        angle_tag: brief.angle_tag,
+        hook_pattern: brief.hook_pattern,
+        title_candidates_json: brief.title_candidates_json,
+        script_outline_json: brief.script_outline_json,
+        opportunity_score: brief.opportunity_score,
+        confidence_score: brief.confidence_score,
+        reasons_json: brief.reasons_json,
+      });
+      if (res.data) {
+        setSavedRecs((prev) => [res.data, ...prev]);
+      }
+      showToast(res.message || "تم حفظ التوصية ⭐");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر حفظ التوصية");
+    } finally {
+      setActionBusyKey(null);
+    }
+  };
+
+  const handleRejectSaved = async (recId: number) => {
+    setActionBusyKey(`rej-${recId}`);
+    try {
+      const reason = rejectReasonById[recId] || "not_my_style";
+      const res = await studioApi.rejectRecommendation(recId, reason);
+      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
+      studioApi.getFeedbackSummary().then((sum) => setFeedbackSummary(sum || null)).catch(() => {});
+      showToast(res.message || "تم تجاهل التوصية");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر التجاهل");
+    } finally {
+      setActionBusyKey(null);
+    }
+  };
+
+  const handleConfirmMatch = async (recId: number, contentItemId: number) => {
+    setActionBusyKey(`match-${recId}`);
+    try {
+      const res = await studioApi.confirmMatch(recId, contentItemId);
+      showToast(res.message || "تم ربط الفيديو المنشور ✅");
+      const sum = await studioApi.getFeedbackSummary();
+      setFeedbackSummary(sum || null);
+      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
+    } catch (err: any) {
+      showToast(err?.message || "تعذر تأكيد الربط");
+    } finally {
+      setActionBusyKey(null);
+    }
+  };
+
+  const handleDismissMatch = async (recId: number) => {
+    setActionBusyKey(`dismiss-${recId}`);
+    try {
+      await studioApi.dismissMatch(recId);
+      const sum = await studioApi.getFeedbackSummary();
+      setFeedbackSummary(sum || null);
+    } catch (err: any) {
+      showToast(err?.message || "تعذر الإغلاق");
+    } finally {
+      setActionBusyKey(null);
+    }
+  };
+
+  const handleConvertSavedRec = async (recId: number) => {
+    setActionBusyKey(`goal-${recId}`);
+    try {
+      const res = await studioApi.convertRecommendationToGoal(recId);
+      setSavedRecs((prev) => prev.filter((r) => r.id !== recId));
+      showToast(res.message || "تم تحويل التوصية لخطة 🎯");
+    } catch (err: any) {
+      showToast(err?.message || "تعذر التحويل");
+    } finally {
+      setActionBusyKey(null);
     }
   };
 
@@ -267,6 +368,112 @@ export default function SmartToolsHubPage() {
             </button>
           </form>
 
+          {/* تأكيد الفيديوهات المنشورة + ملخص التفضيلات مقابل النتائج الفعلية (Phase 5) */}
+          {feedbackSummary?.pending_confirmations?.length > 0 && (
+            <div className="bg-[#141414] border border-[#C4FF00]/45 rounded-3xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black text-[#C4FF00]">هل ده الفيديو المنشور من التوصية؟</h3>
+              <div className="space-y-2">
+                {feedbackSummary.pending_confirmations.map((rec: any) => {
+                  const cand = rec.candidate_match_ids_json?.[0];
+                  if (!cand) return null;
+                  return (
+                    <div key={rec.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-2">
+                      <p className="text-[11px] text-[#9A9A9A]">
+                        التوصية: <span className="text-white font-bold">{rec.edited_title || rec.topic_label}</span>
+                      </p>
+                      <p className="text-xs font-black text-white">🎬 {cand.title}</p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleConfirmMatch(rec.id, cand.content_item_id)}
+                          disabled={actionBusyKey === `match-${rec.id}`}
+                          className="flex-1 py-1.5 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black"
+                        >
+                          نعم، ده الفيديو ✅
+                        </button>
+                        <button
+                          onClick={() => handleDismissMatch(rec.id)}
+                          disabled={actionBusyKey === `dismiss-${rec.id}`}
+                          className="px-3 py-1.5 rounded-xl bg-[#141414] border border-[#2A2A2A] text-[#9A9A9A] text-[11px] font-bold"
+                        >
+                          لأ، مش هو
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {feedbackSummary && (feedbackSummary.preferences?.total_decisions > 0 || feedbackSummary.audience_outcomes?.evaluated_count > 0) && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-3 space-y-1">
+                <span className="text-[10px] font-bold text-[#9A9A9A] block">تفضيلاتك (قبول/رفض)</span>
+                <span className="text-sm font-black text-white font-display">
+                  {feedbackSummary.preferences.acceptance_rate !== null
+                    ? `${Math.round(feedbackSummary.preferences.acceptance_rate * 100)}% قبول`
+                    : "—"}
+                </span>
+              </div>
+              <div className="bg-[#141414] border border-[#2A2A2A] rounded-2xl p-3 space-y-1">
+                <span className="text-[10px] font-bold text-[#9A9A9A] block">النتائج الفعلية (7 أيام)</span>
+                <span className="text-sm font-black text-[#C4FF00] font-display">
+                  {feedbackSummary.audience_outcomes.evaluated_count > 0
+                    ? `Z=${feedbackSummary.audience_outcomes.avg_actual_z_log_7d} (${feedbackSummary.audience_outcomes.evaluated_count})`
+                    : "بانتظار النشر"}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {savedRecs.length > 0 && (
+            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black text-white">سجل التوصيات المحفوظة ({savedRecs.length})</h3>
+              <div className="space-y-2">
+                {savedRecs.slice(0, 6).map((rec: any) => (
+                  <div key={rec.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-white">
+                        {rec.edited_title || rec.title_candidates_json?.[0]?.title || rec.topic_label}
+                      </span>
+                      {rec.opportunity_score !== null && (
+                        <span className="text-[10px] font-black text-[#C4FF00] font-display shrink-0">
+                          {rec.opportunity_score}/99
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleConvertSavedRec(rec.id)}
+                        disabled={actionBusyKey === `goal-${rec.id}`}
+                        className="flex-1 py-1.5 rounded-xl bg-[#C4FF00] text-[#050505] text-[11px] font-black"
+                      >
+                        حوّل لخطة 🎯
+                      </button>
+                      <select
+                        value={rejectReasonById[rec.id] || "not_my_style"}
+                        onChange={(e) => setRejectReasonById((prev) => ({ ...prev, [rec.id]: e.target.value }))}
+                        className="bg-[#141414] border border-[#2A2A2A] rounded-xl px-2 py-1 text-[10px] text-[#9A9A9A]"
+                      >
+                        <option value="not_my_style">مش أسلوبي</option>
+                        <option value="already_covered">غطيته قبل كده</option>
+                        <option value="low_timing_fit">توقيت غير مناسب</option>
+                        <option value="too_difficult">صعب حالياً</option>
+                      </select>
+                      <button
+                        onClick={() => handleRejectSaved(rec.id)}
+                        disabled={actionBusyKey === `rej-${rec.id}`}
+                        className="px-3 py-1.5 rounded-xl bg-[#141414] border border-[#2A2A2A] text-[#9A9A9A] hover:text-white text-[11px] font-bold"
+                      >
+                        تجاهل
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {researchData && (
             <div className="space-y-4">
               {researchData.suggestions?.length > 0 && (
@@ -289,30 +496,107 @@ export default function SmartToolsHubPage() {
                 </div>
               )}
 
-              <div className="space-y-3">
-                {researchData.ideas?.map((idea: any) => (
-                  <div key={idea.id} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2.5 py-1 rounded-full">
-                        {idea.framework}
+              {/* 0. تحليل الفرصة والخطط الإستراتيجية (Phase 4) */}
+              {researchData.opportunity && (
+                <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-white">تقييم الفرصة الخوارزمي</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-black bg-[#C4FF00] text-[#050505] px-2.5 py-0.5 rounded-full font-display">
+                        {researchData.opportunity.opportunity_score}/99
                       </span>
-                      <span className="text-xs font-black text-[#C4FF00] font-display">CTR {idea.ctr_score}/99</span>
+                      <span className="text-[10px] font-bold bg-[#0B0B0B] border border-[#2A2A2A] text-[#9A9A9A] px-2 py-0.5 rounded-full">
+                        ثقة {researchData.opportunity.confidence_score}%
+                      </span>
                     </div>
-                    <h4 className="text-sm font-black text-white">{idea.title}</h4>
-                    <p className="text-xs text-[#9A9A9A] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3">
-                      🎙️ {idea.hook}
-                    </p>
-                    <button
-                      onClick={() => handleConvertIdea(idea)}
-                      disabled={convertingId === idea.id}
-                      className="w-full py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-1.5"
-                    >
-                      <Target className="w-4 h-4 stroke-[2.5]" />
-                      <span>{convertingId === idea.id ? "جاري التحويل..." : "حوّلها لهدف في أهدافي 🎯"}</span>
-                    </button>
                   </div>
-                ))}
-              </div>
+                  {researchData.opportunity.reasons?.length > 0 && (
+                    <ul className="space-y-1 text-[11px] text-[#E0E0E0]">
+                      {researchData.opportunity.reasons.map((r: string, idx: number) => (
+                        <li key={idx}>• {r}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {researchData.strategy_briefs?.length > 0 ? (
+                <div className="space-y-3">
+                  {researchData.strategy_briefs.map((brief: any, idx: number) => (
+                    <div key={idx} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2.5 py-1 rounded-full">
+                            {brief.angle_label}
+                          </span>
+                          <span className="text-[10px] font-bold bg-[#0B0B0B] border border-[#2A2A2A] text-white px-2 py-1 rounded-full">
+                            {brief.duration_bucket}
+                          </span>
+                          {brief.novelty_status === "fresh_angle" && (
+                            <span className="text-[10px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-1 rounded-full">
+                              زاوية جديدة
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs font-black text-[#C4FF00] font-display shrink-0">
+                          فرصة {brief.opportunity_score}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-black text-white">{brief.primary_title}</h4>
+                      <p className="text-xs text-[#9A9A9A] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3">
+                        🎙️ {brief.hook_pattern}
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          onClick={() => handleSaveBrief(brief)}
+                          disabled={actionBusyKey === `save-${brief.angle_tag}-${brief.primary_title}`}
+                          className="py-2.5 rounded-xl bg-[#0B0B0B] border border-[#2E2E2E] hover:border-[#C4FF00] text-white font-black text-xs"
+                        >
+                          حفظ ⭐
+                        </button>
+                        <button
+                          onClick={() =>
+                            handleConvertIdea({
+                              id: idx + 1,
+                              title: brief.primary_title,
+                              format: brief.target_format === "short" ? "shorts" : "long",
+                            })
+                          }
+                          className="col-span-2 py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-1.5"
+                        >
+                          <Target className="w-4 h-4 stroke-[2.5]" />
+                          <span>حوّل لخطة 🎯</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {researchData.ideas?.map((idea: any) => (
+                    <div key={idea.id} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black bg-[#C4FF00]/15 text-[#C4FF00] border border-[#C4FF00]/30 px-2.5 py-1 rounded-full">
+                          {idea.framework}
+                        </span>
+                        <span className="text-xs font-black text-[#C4FF00] font-display">CTR {idea.ctr_score}/99</span>
+                      </div>
+                      <h4 className="text-sm font-black text-white">{idea.title}</h4>
+                      <p className="text-xs text-[#9A9A9A] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3">
+                        🎙️ {idea.hook}
+                      </p>
+                      <button
+                        onClick={() => handleConvertIdea(idea)}
+                        disabled={convertingId === idea.id}
+                        className="w-full py-2.5 rounded-xl bg-[#C4FF00] text-[#050505] font-black text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <Target className="w-4 h-4 stroke-[2.5]" />
+                        <span>{convertingId === idea.id ? "جاري التحويل..." : "حوّلها لهدف في أهدافي 🎯"}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {researchData.videos?.length > 0 && (
                 <div className="space-y-2">
@@ -349,6 +633,134 @@ export default function SmartToolsHubPage() {
       {/* 2. فحص قناة */}
       {activeTab === "channel" && (
         <div className="space-y-4">
+          {oauthAnalytics?.analytics_summary && (
+            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-black text-white">تحليلات يوتيوب الرسمية (CTR / AVD)</h3>
+                <Link href="/account" className="text-[10px] font-black text-[#C4FF00] hover:underline">
+                  إدارة الربط
+                </Link>
+              </div>
+              {oauthAnalytics.analytics_summary.videos_count > 0 ? (
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
+                    <span className="text-[9px] text-[#9A9A9A] block">Impressions</span>
+                    <span className="text-xs font-black text-white font-display">
+                      {Number(oauthAnalytics.analytics_summary.total_impressions || 0).toLocaleString("en-US")}
+                    </span>
+                  </div>
+                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
+                    <span className="text-[9px] text-[#9A9A9A] block">متوسط CTR</span>
+                    <span className="text-xs font-black text-[#C4FF00] font-display">
+                      {oauthAnalytics.analytics_summary.avg_ctr !== null ? `${oauthAnalytics.analytics_summary.avg_ctr}%` : "—"}
+                    </span>
+                  </div>
+                  <div className="bg-[#0B0B0B] border border-[#242424] rounded-xl p-2">
+                    <span className="text-[9px] text-[#9A9A9A] block">متوسط المشاهدة</span>
+                    <span className="text-xs font-black text-white font-display">
+                      {oauthAnalytics.analytics_summary.avg_watch_sec !== null ? `${oauthAnalytics.analytics_summary.avg_watch_sec}ث` : "—"}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#9A9A9A]">
+                  اربط قناتك عبر OAuth في صفحة حسابي لعرض بيانات Impressions وCTR ومتوسط وقت المشاهدة الرسمية.
+                </p>
+              )}
+            </div>
+          )}
+          {crossPlatformProfile?.buckets?.length > 0 && (
+            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black text-white">مقارنة الأداء عبر المنصات (Z_bucket)</h3>
+              <div className="space-y-2">
+                {crossPlatformProfile.buckets.map((b: any) => (
+                  <div key={b.bucket} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="font-black text-white uppercase">{b.platform} · {b.format}</span>
+                      <span className="text-[10px] text-[#9A9A9A] block">{b.metric_semantics} ({b.sample_size} منشور)</span>
+                    </div>
+                    <div className="text-left font-display">
+                      <span className="text-[#C4FF00] font-black block">{Number(b.median_views).toLocaleString("en-US")} وسيط</span>
+                      <span className="text-[10px] text-[#9A9A9A]">أعلى Z={b.top_z_bucket}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {brandFit?.verticals?.length > 0 && (
+            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-white">الجاهزية التجارية والبراندات (Brand Fit)</h3>
+                <span className="text-[10px] font-black bg-[#0B0B0B] border border-[#2A2A2A] text-[#C4FF00] px-2 py-0.5 rounded-full">
+                  {brandFit.commercial_tier} · ثقة {brandFit.confidence_score}%
+                </span>
+              </div>
+              <p className="text-[10px] text-[#9A9A9A]">{brandFit.disclaimer}</p>
+              <div className="space-y-1.5">
+                {brandFit.verticals.slice(0, 3).map((v: any) => (
+                  <div key={v.vertical_slug} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5 flex items-center justify-between text-xs">
+                    <span className="font-bold text-white">{v.name_ar}</span>
+                    <span className="font-black text-[#C4FF00] font-display">{v.fit_score}/99</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {predictions && (
+            <div className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black text-white">معايرة القمع والتنبؤات المحكومة بالأدلة</h3>
+              {predictions.funnel_attribution?.diagnosis && (
+                <p className="text-[11px] text-[#E0E0E0] bg-[#0B0B0B] border border-[#242424] rounded-2xl p-2.5">
+                  {predictions.funnel_attribution.diagnosis}
+                </p>
+              )}
+              {predictions.best_time?.status === "active" && predictions.best_time?.best_window ? (
+                <div className="bg-[#0B0B0B] border border-[#C4FF00]/40 rounded-2xl p-2.5 text-xs">
+                  <span className="text-[#C4FF00] font-black block">
+                    أفضل نافذة نشر موثقة: {predictions.best_time.best_window.day_ar} — {predictions.best_time.best_window.block_ar}
+                  </span>
+                </div>
+              ) : (
+                predictions.gates?.best_time && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[10px] text-[#9A9A9A]">
+                      <span>{predictions.gates.best_time.progress_label}</span>
+                      <span className="font-display">{predictions.gates.best_time.progress_pct}%</span>
+                    </div>
+                    <div className="h-1.5 bg-[#0B0B0B] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#C4FF00]"
+                        style={{ width: `${predictions.gates.best_time.progress_pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
+          {activeAds?.eligible_campaigns?.length > 0 && (
+            <div className="bg-[#141414] border border-[#C4FF00]/35 rounded-3xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black text-[#C4FF00]">فرص إعلانية نشطة ومؤهلة لقناتك 📢</h3>
+              <div className="space-y-2">
+                {activeAds.eligible_campaigns.map((camp: any) => (
+                  <div key={camp.id} className="bg-[#0B0B0B] border border-[#242424] rounded-2xl p-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-white">{camp.brand_name} — {camp.campaign_title}</span>
+                      <span className="text-[10px] font-black text-[#C4FF00] font-display shrink-0">{camp.payout_display}</span>
+                    </div>
+                    <p className="text-[10px] text-[#9A9A9A]">
+                      الحد الأدنى المستقر: {Number(camp.min_p25_views).toLocaleString("en-US")} مشاهدة · {camp.source_provider}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <form onSubmit={handleAnalyzeChannel} className="bg-[#141414] border border-[#2A2A2A] rounded-3xl p-4 space-y-3">
             <input
               type="text"

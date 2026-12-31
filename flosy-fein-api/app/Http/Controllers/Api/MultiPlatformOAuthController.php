@@ -1,0 +1,327 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\PlatformConnection;
+use App\Services\Intelligence\Adapters\MetaFacebookAdapter;
+use App\Services\Intelligence\Adapters\MetaInstagramAdapter;
+use App\Services\Intelligence\Adapters\TikTokAdapter;
+use App\Services\Intelligence\ContentSnapshotRecorder;
+use App\Services\Intelligence\CrossPlatformProfilerService;
+use App\Services\Intelligence\OAuthStateManager;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+
+class MultiPlatformOAuthController extends Controller
+{
+    private const SUPPORTED = ['instagram', 'facebook', 'tiktok'];
+
+    public function __construct(
+        protected OAuthStateManager $stateManager,
+        protected ContentSnapshotRecorder $recorder,
+        protected MetaInstagramAdapter $igAdapter,
+        protected MetaFacebookAdapter $fbAdapter,
+        protected TikTokAdapter $tiktokAdapter,
+        protected CrossPlatformProfilerService $profiler
+    ) {
+    }
+
+    public function status(Request $request)
+    {
+        $userId = (int) $request->user()->id;
+        $connections = PlatformConnection::where('user_id', $userId)
+            ->whereIn('platform', self::SUPPORTED)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => [
+                'flags' => [
+                    'instagram' => (bool) config('intelligence.platforms.instagram_enabled'),
+                    'facebook'  => (bool) config('intelligence.platforms.facebook_enabled'),
+                    'tiktok'    => (bool) config('intelligence.platforms.tiktok_enabled'),
+                ],
+                'connections' => $connections,
+                'profile'     => $this->profiler->buildProfile($userId),
+            ],
+        ]);
+    }
+
+    public function connect(Request $request, string $platform)
+    {
+        $platform = strtolower(trim($platform));
+        $this->assertSupportedAndEnabled($platform);
+
+        $state = $this->stateManager->issueState((int) $request->user()->id, $platform);
+        $redirectUri = rtrim((string) config('app.url', 'http://localhost'), '/') . "/api/oauth/platforms/{$platform}/callback";
+
+        if ($platform === 'tiktok') {
+            $clientKey = (string) config('services.tiktok.client_key', '');
+            if ($clientKey === '') {
+                return response()->json(['status' => 'error', 'message' => 'إعدادات TikTok OAuth غير مكتملة.'], 422);
+            }
+            $authUrl = 'https://www.tiktok.com/v2/auth/authorize/?' . http_build_query([
+                'client_key'    => $clientKey,
+                'scope'         => 'user.info.basic,user.info.stats,video.list',
+                'response_type' => 'code',
+                'redirect_uri'  => $redirectUri,
+                'state'         => $state,
+            ]);
+        } else {
+            $appId = (string) config('services.meta.app_id', '');
+            if ($appId === '') {
+                return response()->json(['status' => 'error', 'message' => 'إعدادات Meta OAuth غير مكتملة.'], 422);
+            }
+            $scopes = $platform === 'instagram'
+                ? 'instagram_basic,instagram_manage_insights,pages_show_list'
+                : 'pages_show_list,pages_read_engagement,read_insights';
+            $authUrl = 'https://www.facebook.com/v21.0/dialog/oauth?' . http_build_query([
+                'client_id'     => $appId,
+                'redirect_uri'  => $redirectUri,
+                'scope'         => $scopes,
+                'response_type' => 'code',
+                'state'         => $state,
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => ['auth_url' => $authUrl, 'state' => $state, 'platform' => $platform],
+        ]);
+    }
+
+    public function callback(Request $request, string $platform)
+    {
+        $platform = strtolower(trim($platform));
+        $this->assertSupportedAndEnabled($platform);
+
+        $validated = $request->validate([
+            'code'                => 'required|string|max:2048',
+            'state'               => 'required|string|min:20|max:128',
+            'external_account_id' => 'nullable|string|max:128',
+        ]);
+
+        try {
+            $stateData = $this->stateManager->consumeState($validated['state'], $platform);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
+        }
+
+        $redirectUri = rtrim((string) config('app.url', 'http://localhost'), '/') . "/api/oauth/platforms/{$platform}/callback";
+        $requestedAccountId = isset($validated['external_account_id']) ? trim((string) $validated['external_account_id']) : null;
+        $accountName = null;
+        $accountHandle = null;
+
+        if ($platform === 'tiktok') {
+            $res = Http::timeout(8)->asForm()->post('https://open.tiktokapis.com/v2/oauth/token/', [
+                'client_key'    => (string) config('services.tiktok.client_key', ''),
+                'client_secret' => (string) config('services.tiktok.client_secret', ''),
+                'code'          => $validated['code'],
+                'grant_type'    => 'authorization_code',
+                'redirect_uri'  => $redirectUri,
+            ]);
+            if (!$res->successful() || empty($res->json('access_token'))) {
+                return response()->json(['status' => 'error', 'message' => 'تعذر استبدال رمز TikTok OAuth.'], 422);
+            }
+            $accessToken = (string) $res->json('access_token');
+            $refreshToken = $res->json('refresh_token');
+            $externalId = trim((string) ($res->json('open_id') ?? ''));
+
+            if ($externalId === '') {
+                $userRes = Http::timeout(8)->withToken($accessToken)->get('https://open.tiktokapis.com/v2/user/info/', [
+                    'fields' => 'open_id,display_name,username',
+                ]);
+                if ($userRes->successful()) {
+                    $externalId = trim((string) ($userRes->json('data.user.open_id') ?? ''));
+                    $accountName = $userRes->json('data.user.display_name');
+                    $accountHandle = !empty($userRes->json('data.user.username')) ? '@' . ltrim((string) $userRes->json('data.user.username'), '@') : null;
+                }
+            }
+
+            if ($externalId === '') {
+                return response()->json(['status' => 'error', 'message' => 'تعذر التحقق من هوية حساب TikTok عبر API الرسمي.'], 422);
+            }
+            if ($requestedAccountId !== null && $requestedAccountId !== '' && $requestedAccountId !== $externalId) {
+                return response()->json(['status' => 'error', 'message' => 'عدم تطابق معرّف حساب TikTok مع التوكن المصرح به.'], 422);
+            }
+        } else {
+            $res = Http::timeout(8)->get('https://graph.facebook.com/v21.0/oauth/access_token', [
+                'client_id'     => (string) config('services.meta.app_id', ''),
+                'client_secret' => (string) config('services.meta.app_secret', ''),
+                'redirect_uri'  => $redirectUri,
+                'code'          => $validated['code'],
+            ]);
+            if (!$res->successful() || empty($res->json('access_token'))) {
+                return response()->json(['status' => 'error', 'message' => 'تعذر استبدال رمز Meta OAuth.'], 422);
+            }
+            $accessToken = (string) $res->json('access_token');
+            $refreshToken = null;
+
+            $verified = $this->resolveVerifiedMetaAccount($platform, $accessToken, $requestedAccountId);
+            if ($verified === null) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $platform === 'instagram'
+                        ? 'لم يتم العثور على حساب Instagram Business مربوط بصفحة فيسبوك مصرح بها.'
+                        : 'تعذر التحقق من صفحة فيسبوك مصرح بها في هذا الحساب.',
+                ], 422);
+            }
+
+            $externalId = $verified['external_account_id'];
+            $accountName = $verified['account_name'];
+            $accountHandle = $verified['account_handle'];
+        }
+
+        $userId = $stateData['user_id'];
+        $conn = PlatformConnection::updateOrCreate(
+            [
+                'user_id'             => $userId,
+                'platform'            => $platform,
+                'external_account_id' => $externalId,
+            ],
+            [
+                'account_name'     => $accountName,
+                'account_handle'   => $accountHandle,
+                'account_type'     => $platform === 'facebook' ? 'page' : 'creator',
+                'auth_mode'        => 'oauth',
+                'access_token'     => $accessToken,
+                'refresh_token'    => $refreshToken,
+                'token_expires_at' => Carbon::now('UTC')->addDays(30),
+                'status'           => 'active',
+                'last_sync_error'  => null,
+            ]
+        );
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => "تم ربط حساب {$platform} بنجاح ✅",
+            'data'    => $conn,
+        ]);
+    }
+
+    public function syncNow(Request $request, string $platform)
+    {
+        $platform = strtolower(trim($platform));
+        $this->assertSupportedAndEnabled($platform);
+
+        $validated = $request->validate(['connection_id' => 'nullable|integer|min:1']);
+        $query = PlatformConnection::where('user_id', $request->user()->id)
+            ->where('platform', $platform)
+            ->where('auth_mode', 'oauth')
+            ->where('status', 'active');
+
+        if (!empty($validated['connection_id'])) {
+            $query->where('id', (int) $validated['connection_id']);
+        }
+
+        $conn = $query->firstOrFail();
+
+        $synced = match ($platform) {
+            'instagram' => $this->igAdapter->syncConnection($conn),
+            'facebook'  => $this->fbAdapter->syncConnection($conn),
+            'tiktok'    => $this->tiktokAdapter->syncConnection($conn),
+        };
+        $conn->update(['last_synced_at' => Carbon::now('UTC'), 'last_sync_error' => null]);
+
+        return response()->json([
+            'status'  => 'success',
+            'data'    => ['items_synced' => $synced],
+        ]);
+    }
+
+    public function disconnect(Request $request, string $platform)
+    {
+        $platform = strtolower(trim($platform));
+        if (!in_array($platform, self::SUPPORTED, true)) {
+            abort(404);
+        }
+
+        $validated = $request->validate(['connection_id' => 'required|integer|min:1']);
+        $conn = PlatformConnection::where('user_id', $request->user()->id)
+            ->where('platform', $platform)
+            ->findOrFail((int) $validated['connection_id']);
+
+        $disconnected = $this->recorder->disconnectConnection($conn, 'disconnected');
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => $disconnected,
+        ]);
+    }
+
+    private function assertSupportedAndEnabled(string $platform): void
+    {
+        if (!in_array($platform, self::SUPPORTED, true)) {
+            abort(404);
+        }
+
+        $enabled = match ($platform) {
+            'instagram' => (bool) config('intelligence.platforms.instagram_enabled'),
+            'facebook'  => (bool) config('intelligence.platforms.facebook_enabled'),
+            'tiktok'    => (bool) config('intelligence.platforms.tiktok_enabled'),
+        };
+
+        if (!$enabled) {
+            abort(403, "Platform '{$platform}' connector is currently disabled.");
+        }
+    }
+
+    /**
+     * Authoritatively resolve and verify the Facebook Page or linked Instagram Business account from Meta Graph API.
+     *
+     * @return ?array{external_account_id: string, account_name: ?string, account_handle: ?string}
+     */
+    private function resolveVerifiedMetaAccount(string $platform, string $accessToken, ?string $requestedId): ?array
+    {
+        $fields = $platform === 'instagram'
+            ? 'id,name,username,instagram_business_account{id,username,name}'
+            : 'id,name,username';
+
+        $res = Http::timeout(8)->get('https://graph.facebook.com/v21.0/me/accounts', [
+            'fields'       => $fields,
+            'limit'        => 25,
+            'access_token' => $accessToken,
+        ]);
+
+        if (!$res->successful()) {
+            return null;
+        }
+
+        $candidates = [];
+        foreach ($res->json('data') ?? [] as $page) {
+            if ($platform === 'facebook' && !empty($page['id'])) {
+                $candidates[] = [
+                    'external_account_id' => (string) $page['id'],
+                    'account_name'        => $page['name'] ?? null,
+                    'account_handle'      => !empty($page['username']) ? '@' . ltrim((string) $page['username'], '@') : null,
+                ];
+            } elseif ($platform === 'instagram' && !empty($page['instagram_business_account']['id'])) {
+                $ig = $page['instagram_business_account'];
+                $candidates[] = [
+                    'external_account_id' => (string) $ig['id'],
+                    'account_name'        => $ig['name'] ?? ($ig['username'] ?? $page['name'] ?? null),
+                    'account_handle'      => !empty($ig['username']) ? '@' . ltrim((string) $ig['username'], '@') : null,
+                ];
+            }
+        }
+
+        if (empty($candidates)) {
+            return null;
+        }
+
+        if ($requestedId !== null && $requestedId !== '') {
+            foreach ($candidates as $cand) {
+                if ($cand['external_account_id'] === $requestedId) {
+                    return $cand;
+                }
+            }
+
+            return null;
+        }
+
+        return $candidates[0];
+    }
+}

@@ -39,6 +39,7 @@ class User extends Authenticatable
         'salary_day'        => 'integer',
         'password'          => 'hashed',
         'youtube_api_key'   => 'encrypted',
+        'is_admin'          => 'boolean',
     ];
 
     public function getHasYoutubeKeyAttribute(): bool

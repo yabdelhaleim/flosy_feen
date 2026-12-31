@@ -7,6 +7,8 @@ use App\Models\GoalTask;
 use App\Models\GrowthCampaign;
 use App\Models\GrowthSnapshot;
 use App\Models\User;
+use App\Services\Intelligence\ArabicTopicNlpService;
+use App\Services\Intelligence\MetricNormalizationService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -16,8 +18,20 @@ class GrowthCopilotService
 {
     public function __construct(
         protected ContentStudioService $studioService,
-        protected DashboardService $dashboardService
+        protected DashboardService $dashboardService,
+        protected ?MetricNormalizationService $normalizer = null,
+        protected ?ArabicTopicNlpService $topicNlp = null
     ) {
+    }
+
+    private function normalizer(): MetricNormalizationService
+    {
+        return $this->normalizer ??= app(MetricNormalizationService::class);
+    }
+
+    private function topicNlp(): ArabicTopicNlpService
+    {
+        return $this->topicNlp ??= app(ArabicTopicNlpService::class);
     }
 
     /**
@@ -271,7 +285,7 @@ class GrowthCopilotService
         };
 
         // 1. طبيب الـ 48 ساعة على آخر فيديو (مع 3 عناوين بديلة إذا كان ضعيفاً)
-        $latestRescue = $this->inspectLatestVideo($videos, (int) ($ch['avg_recent_views'] ?? 0));
+        $latestRescue = $this->inspectLatestVideo($videos, (int) ($ch['avg_recent_views'] ?? 0), $user, $ch['id'] ?? $campaign->source_identifier);
 
         // 2. بصمة القناة (أقوى المواضيع + أنسب مدة + أفضل يوم وساعة ذروة)
         $dna = $this->analyzeChannelDNA($videos);
@@ -416,10 +430,45 @@ class GrowthCopilotService
     }
 
     /**
-     * طبيب الـ 48 ساعة للفيديو الأخير (إنقاذ بـ 3 عناوين بديلة أو ركوب الموجة)
+     * طبيب الـ 48 ساعة للفيديو الأخير (إنقاذ بـ 3 عناوين بديلة أو ركوب الموجة أو مراقبة مبكرة)
      */
-    private function inspectLatestVideo(array $videos, int $avgViews): ?array
-    {
+    private function inspectLatestVideo(
+        array $videos,
+        int $avgViews,
+        ?User $user = null,
+        ?string $externalAccountId = null
+    ): ?array {
+        if (config('intelligence.v2_metrics_enabled')) {
+            $diag = $this->normalizer()->diagnoseLatestVideo(
+                $videos,
+                $user?->id,
+                $externalAccountId ? trim($externalAccountId) : null
+            );
+
+            if ($diag === null) {
+                return null;
+            }
+
+            if ($diag['status'] === 'rescue') {
+                $title = (string) ($diag['title'] ?? '');
+                $altCandidates = [
+                    "السر الحقيقي وراء {$title} — ما لم يخبرك به أحد!",
+                    "لماذا يفشل الجميع في {$title}؟ (3 حلول عملية)",
+                    "تجربة حقيقية: كيف تحصل على أفضل نتيجة من {$title} في " . Carbon::now()->year,
+                ];
+                $alternatives = array_map(function ($alt) {
+                    $scored = $this->studioService->scoreTitle($alt);
+                    return ['title' => $alt, 'score' => $scored['score']];
+                }, $altCandidates);
+                usort($alternatives, fn ($a, $b) => $b['score'] <=> $a['score']);
+
+                $diag['alternative_titles'] = $alternatives;
+                $diag['suggested_action'] = "تحديث عنوان: {$alternatives[0]['title']}";
+            }
+
+            return $diag;
+        }
+
         if (empty($videos) || $avgViews <= 0) {
             return null;
         }
@@ -477,6 +526,10 @@ class GrowthCopilotService
      */
     private function analyzeChannelDNA(array $videos): array
     {
+        if (config('intelligence.v2_metrics_enabled')) {
+            return $this->normalizer()->analyzeUnbiasedChannelDNA($videos, $this->topicNlp());
+        }
+
         if (empty($videos)) {
             return [
                 'top_keywords' => [],
@@ -566,6 +619,10 @@ class GrowthCopilotService
             return [];
         }
 
+        if (config('intelligence.v2_metrics_enabled')) {
+            return $this->findCompetitorGapsV2($user, $myVideos, $competitors);
+        }
+
         $myText = mb_strtolower(implode(' ', array_column($myVideos, 'title')));
         $cutoff30Days = Carbon::now()->subDays(30);
         $gaps = [];
@@ -615,6 +672,105 @@ class GrowthCopilotService
     }
 
     /**
+     * رادار فجوة المنافسين المحسّن إحصائياً ولغوياً (Z_log Breakout + Corpus TF-IDF Two-Axis Gate)
+     */
+    private function findCompetitorGapsV2(User $user, array $myVideos, array $competitors): array
+    {
+        $nlp = $this->topicNlp();
+        $normalizer = $this->normalizer();
+        $cutoff30Days = Carbon::now()->subDays(30);
+
+        $myHistory = array_map(fn ($v) => [
+            'title'  => (string) ($v['title'] ?? ''),
+            'format' => $v['format'] ?? null,
+        ], $myVideos);
+
+        $compPayloads = [];
+        $allCorpusTitles = array_column($myHistory, 'title');
+
+        foreach (array_slice($competitors, 0, 3) as $comp) {
+            try {
+                $compData = $this->studioService->analyzeChannel($user, trim((string) $comp));
+                $compVideos = $compData['videos'] ?? [];
+                if (empty($compVideos)) {
+                    continue;
+                }
+                foreach ($compVideos as $cv) {
+                    if (!empty($cv['title'])) {
+                        $allCorpusTitles[] = (string) $cv['title'];
+                    }
+                }
+                $compPayloads[] = [
+                    'title'  => $compData['channel']['title'] ?? $comp,
+                    'videos' => $normalizer->normalizeCatalog($compVideos, false),
+                ];
+            } catch (\Throwable) {
+            }
+        }
+
+        if (empty($compPayloads)) {
+            return [];
+        }
+
+        $corpusStats = $nlp->buildCorpusIdf($allCorpusTitles);
+        $gaps = [];
+
+        foreach ($compPayloads as $payload) {
+            $compTitle = $payload['title'];
+            $candidates = collect($payload['videos'])
+                ->filter(fn ($v) => !empty($v['published_at']) && Carbon::parse($v['published_at'])->gte($cutoff30Days))
+                ->values();
+
+            if ($candidates->isEmpty()) {
+                $candidates = collect($payload['videos']);
+            }
+
+            foreach ($candidates as $v) {
+                $views = (int) ($v['views'] ?? 0);
+                $zLog = (float) ($v['v2_z_log'] ?? 0.0);
+                $mult = (float) ($v['v2_multiplier'] ?? 1.0);
+                $isBreakout = $zLog >= 0.65 || $mult >= 1.35;
+
+                if (!$isBreakout || empty($v['title'])) {
+                    continue;
+                }
+
+                $gate = $nlp->evaluateDuplicateGate(
+                    (string) $v['title'],
+                    $myHistory,
+                    $v['v2_format'] ?? null,
+                    null,
+                    $corpusStats
+                );
+
+                if ($gate['decision'] === 'duplicate') {
+                    continue;
+                }
+
+                $formattedViews = number_format($views);
+                $tagLabel = $gate['decision'] === 'fresh_angle'
+                    ? ' (زاوية جديدة لموضوع مشابه)'
+                    : '';
+                $gaps[] = [
+                    'competitor' => $compTitle,
+                    'title'      => $v['title'],
+                    'views'      => $views,
+                    'url'        => $v['url'] ?? '',
+                    'gap_type'   => $gate['decision'],
+                    'similarity' => $gate['max_similarity'],
+                    'z_log'      => $zLog,
+                    'multiplier' => $mult,
+                    'pitch'      => "المنافس «{$compTitle}» حقق {$formattedViews} مشاهدة ({$mult}x من متوسطه) على «{$v['title']}»{$tagLabel}.",
+                ];
+            }
+        }
+
+        usort($gaps, fn ($a, $b) => ($b['z_log'] <=> $a['z_log']) ?: ($b['views'] <=> $a['views']));
+
+        return array_slice($gaps, 0, 3);
+    }
+
+    /**
      * 3. المدرب الاستباقي الموحد + التكيّف التلقائي (Dynamic Pace Coach)
      */
     private function buildProactiveCoach(GrowthCampaign $campaign, array $pace, array $adapterData): array
@@ -655,6 +811,10 @@ class GrowthCopilotService
                 $priorityFocus = $gaps[0]['pitch'];
                 $actionTitle = "نسخة مطورة من: {$gapTitle}";
                 $actionHook = "الكل بيتكلم عن الموضوع ده بس محدش شرح النقطة العملية اللي هتشوفها دلوقتي...";
+            } elseif ($rescue && ($rescue['status'] ?? '') === 'early_monitoring') {
+                $priorityFocus = $rescue['message'];
+                $actionTitle = "استمر في متابعة «{$topTopic}» وتجهيز الفكرة التالية";
+                $actionHook = "الفيديو الجديد لا يزال في مرحلة المراقبة المبكرة — ركز على تنفيذ المحتوى القادم.";
             } elseif ($rescue && ($rescue['status'] ?? '') === 'double_down') {
                 $priorityFocus = $rescue['message'];
                 $actionTitle = $rescue['suggested_action'];
