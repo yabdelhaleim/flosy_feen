@@ -107,7 +107,8 @@ export default function AccountPage() {
         router.replace("/account", { scroll: false });
       } else if (oauthResult === "error") {
         const pname = PLATFORM_NAMES[oauthPlatform || ""] || oauthPlatform || "الحساب";
-        showToast(`تعذر إتمام ربط ${pname} — جرّب تاني`);
+        const reason = params.get("reason");
+        showToast(reason || `تعذر إتمام ربط ${pname} — جرّب تاني`);
         router.replace("/account", { scroll: false });
       }
 

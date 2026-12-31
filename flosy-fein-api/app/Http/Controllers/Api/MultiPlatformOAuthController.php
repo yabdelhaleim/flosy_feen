@@ -106,17 +106,23 @@ class MultiPlatformOAuthController extends Controller
             if ($appId === '') {
                 return response()->json(['status' => 'error', 'message' => 'إعدادات Meta OAuth غير مكتملة.'], 422);
             }
-            $scopes = $platform === 'instagram'
-                ? 'instagram_basic,instagram_manage_insights,pages_show_list,pages_read_engagement'
-                : 'pages_show_list,pages_read_engagement,read_insights';
-            $authUrl = 'https://www.facebook.com/v21.0/dialog/oauth?' . http_build_query([
+            $loginConfigId = trim((string) config('services.meta.login_config_id', ''));
+            $params = [
                 'client_id'     => $appId,
                 'redirect_uri'  => $redirectUri,
-                'scope'         => $scopes,
                 'response_type' => 'code',
                 'auth_type'     => 'rerequest',
                 'state'         => $state,
-            ]);
+            ];
+            if ($loginConfigId !== '') {
+                // Facebook Login for Business uses config_id as the authoritative source for scopes & assets
+                $params['config_id'] = $loginConfigId;
+            } else {
+                $params['scope'] = $platform === 'instagram'
+                    ? 'instagram_basic,instagram_manage_insights,pages_show_list,pages_read_engagement'
+                    : 'pages_show_list,pages_read_engagement,read_insights';
+            }
+            $authUrl = 'https://www.facebook.com/v21.0/dialog/oauth?' . http_build_query($params);
         }
 
         return response()->json([
@@ -187,24 +193,41 @@ class MultiPlatformOAuthController extends Controller
                 'code'          => $validated['code'],
             ]);
             if (!$res->successful() || empty($res->json('access_token'))) {
-                return response()->json(['status' => 'error', 'message' => 'تعذر استبدال رمز Meta OAuth.'], 422);
+                $msg = 'تعذر استبدال رمز Meta OAuth.';
+                if (!$request->expectsJson()) {
+                    $frontendUrl = rtrim((string) config('app.url', 'https://floseyfeen.remotelly1.site'), '/');
+
+                    return redirect()->away($frontendUrl . '/account?oauth=error&platform=' . $platform . '&reason=' . urlencode($msg));
+                }
+
+                return response()->json(['status' => 'error', 'message' => $msg], 422);
             }
             $accessToken = (string) $res->json('access_token');
             $refreshToken = null;
 
             $verified = $this->resolveVerifiedMetaAccount($platform, $accessToken, $requestedAccountId);
             if ($verified === null) {
+                $msg = $platform === 'instagram'
+                    ? 'لم يتم العثور على حساب إنستجرام أعمال مربوط بصفحة فيسبوك مصرح بها. تأكد من تفعيل صلاحية الصفحات وإنستجرام أثناء الربط.'
+                    : 'لم تظهر أي صفحة فيسبوك مصرح بها. تأكد من اختيار الصفحة داخل شاشة الصلاحيات أو تفعيل أصل «صفحات» في تكوين Meta.';
+                if (!$request->expectsJson()) {
+                    $frontendUrl = rtrim((string) config('app.url', 'https://floseyfeen.remotelly1.site'), '/');
+
+                    return redirect()->away($frontendUrl . '/account?oauth=error&platform=' . $platform . '&reason=' . urlencode($msg));
+                }
+
                 return response()->json([
                     'status'  => 'error',
-                    'message' => $platform === 'instagram'
-                        ? 'لم يتم العثور على حساب Instagram Business مربوط بصفحة فيسبوك مصرح بها.'
-                        : 'تعذر التحقق من صفحة فيسبوك مصرح بها في هذا الحساب.',
+                    'message' => $msg,
                 ], 422);
             }
 
             $externalId = $verified['external_account_id'];
             $accountName = $verified['account_name'];
             $accountHandle = $verified['account_handle'];
+            if (!empty($verified['access_token'])) {
+                $accessToken = (string) $verified['access_token'];
+            }
         }
 
         $userId = $stateData['user_id'];
@@ -309,43 +332,92 @@ class MultiPlatformOAuthController extends Controller
 
     /**
      * Authoritatively resolve and verify the Facebook Page or linked Instagram Business account from Meta Graph API.
+     * Supports both classic /me/accounts and Facebook Login for Business granular_scopes via /debug_token fallback.
      *
-     * @return ?array{external_account_id: string, account_name: ?string, account_handle: ?string}
+     * @return ?array{external_account_id: string, account_name: ?string, account_handle: ?string, access_token?: ?string}
      */
     private function resolveVerifiedMetaAccount(string $platform, string $accessToken, ?string $requestedId): ?array
     {
         $fields = $platform === 'instagram'
-            ? 'id,name,username,instagram_business_account{id,username,name},connected_instagram_account{id,username,name}'
-            : 'id,name,username';
+            ? 'id,name,username,access_token,instagram_business_account{id,username,name},connected_instagram_account{id,username,name}'
+            : 'id,name,username,access_token';
 
+        $candidates = [];
+
+        // 1. Primary path: /me/accounts
         $res = Http::timeout(8)->get('https://graph.facebook.com/v21.0/me/accounts', [
             'fields'       => $fields,
-            'limit'        => 25,
+            'limit'        => 50,
             'access_token' => $accessToken,
         ]);
 
-        if (!$res->successful()) {
-            return null;
+        if ($res->successful()) {
+            foreach ($res->json('data') ?? [] as $page) {
+                $cand = $this->extractMetaCandidateFromPage($platform, $page);
+                if ($cand !== null) {
+                    $candidates[$cand['external_account_id']] = $cand;
+                }
+            }
         }
 
-        $candidates = [];
-        foreach ($res->json('data') ?? [] as $page) {
-            if ($platform === 'facebook' && !empty($page['id'])) {
-                $candidates[] = [
-                    'external_account_id' => (string) $page['id'],
-                    'account_name'        => $page['name'] ?? null,
-                    'account_handle'      => !empty($page['username']) ? '@' . ltrim((string) $page['username'], '@') : null,
-                ];
-            } elseif ($platform === 'instagram') {
-                $ig = !empty($page['instagram_business_account']['id'])
-                    ? $page['instagram_business_account']
-                    : (!empty($page['connected_instagram_account']['id']) ? $page['connected_instagram_account'] : null);
-                if ($ig !== null) {
-                    $candidates[] = [
-                        'external_account_id' => (string) $ig['id'],
-                        'account_name'        => $ig['name'] ?? ($ig['username'] ?? $page['name'] ?? null),
-                        'account_handle'      => !empty($ig['username']) ? '@' . ltrim((string) $ig['username'], '@') : null,
-                    ];
+        // 2. Fallback for Facebook Login for Business (Business Portfolio assets often yield empty /me/accounts)
+        if (empty($candidates)) {
+            $appId = (string) config('services.meta.app_id', '');
+            $appSecret = (string) config('services.meta.app_secret', '');
+            if ($appId !== '' && $appSecret !== '') {
+                $debugRes = Http::timeout(8)->get('https://graph.facebook.com/v21.0/debug_token', [
+                    'input_token'  => $accessToken,
+                    'access_token' => "{$appId}|{$appSecret}",
+                ]);
+                if ($debugRes->successful()) {
+                    $granular = $debugRes->json('data.granular_scopes') ?? [];
+                    $pageIds = [];
+                    $igIds = [];
+
+                    foreach ($granular as $g) {
+                        $scope = (string) ($g['scope'] ?? '');
+                        $ids = array_filter(array_map('strval', $g['target_ids'] ?? []));
+                        if (empty($ids)) {
+                            continue;
+                        }
+                        if (in_array($scope, ['pages_show_list', 'pages_read_engagement', 'read_insights'], true)) {
+                            $pageIds = array_merge($pageIds, $ids);
+                        }
+                        if (in_array($scope, ['instagram_basic', 'instagram_manage_insights'], true)) {
+                            $igIds = array_merge($igIds, $ids);
+                        }
+                    }
+
+                    if ($platform === 'instagram') {
+                        foreach (array_unique($igIds) as $igId) {
+                            $igRes = Http::timeout(6)->get("https://graph.facebook.com/v21.0/{$igId}", [
+                                'fields'       => 'id,username,name',
+                                'access_token' => $accessToken,
+                            ]);
+                            if ($igRes->successful() && !empty($igRes->json('id'))) {
+                                $candidates[(string) $igRes->json('id')] = [
+                                    'external_account_id' => (string) $igRes->json('id'),
+                                    'account_name'        => $igRes->json('name') ?? $igRes->json('username'),
+                                    'account_handle'      => $igRes->json('username') ? '@' . ltrim((string) $igRes->json('username'), '@') : null,
+                                ];
+                            }
+                        }
+                    }
+
+                    if (empty($candidates)) {
+                        foreach (array_unique($pageIds) as $pageId) {
+                            $pageRes = Http::timeout(6)->get("https://graph.facebook.com/v21.0/{$pageId}", [
+                                'fields'       => $fields,
+                                'access_token' => $accessToken,
+                            ]);
+                            if ($pageRes->successful() && !empty($pageRes->json('id'))) {
+                                $cand = $this->extractMetaCandidateFromPage($platform, $pageRes->json());
+                                if ($cand !== null) {
+                                    $candidates[$cand['external_account_id']] = $cand;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -354,8 +426,9 @@ class MultiPlatformOAuthController extends Controller
             return null;
         }
 
+        $list = array_values($candidates);
         if ($requestedId !== null && $requestedId !== '') {
-            foreach ($candidates as $cand) {
+            foreach ($list as $cand) {
                 if ($cand['external_account_id'] === $requestedId) {
                     return $cand;
                 }
@@ -364,6 +437,38 @@ class MultiPlatformOAuthController extends Controller
             return null;
         }
 
-        return $candidates[0];
+        return $list[0];
+    }
+
+    /**
+     * @param  array<string, mixed>  $page
+     * @return ?array{external_account_id: string, account_name: ?string, account_handle: ?string, access_token?: ?string}
+     */
+    private function extractMetaCandidateFromPage(string $platform, array $page): ?array
+    {
+        if ($platform === 'facebook' && !empty($page['id'])) {
+            return [
+                'external_account_id' => (string) $page['id'],
+                'account_name'        => $page['name'] ?? null,
+                'account_handle'      => !empty($page['username']) ? '@' . ltrim((string) $page['username'], '@') : null,
+                'access_token'        => !empty($page['access_token']) ? (string) $page['access_token'] : null,
+            ];
+        }
+
+        if ($platform === 'instagram') {
+            $ig = !empty($page['instagram_business_account']['id'])
+                ? $page['instagram_business_account']
+                : (!empty($page['connected_instagram_account']['id']) ? $page['connected_instagram_account'] : null);
+            if ($ig !== null) {
+                return [
+                    'external_account_id' => (string) $ig['id'],
+                    'account_name'        => $ig['name'] ?? ($ig['username'] ?? $page['name'] ?? null),
+                    'account_handle'      => !empty($ig['username']) ? '@' . ltrim((string) $ig['username'], '@') : null,
+                    'access_token'        => !empty($page['access_token']) ? (string) $page['access_token'] : null,
+                ];
+            }
+        }
+
+        return null;
     }
 }
