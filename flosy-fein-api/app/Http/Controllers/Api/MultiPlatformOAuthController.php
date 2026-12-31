@@ -11,6 +11,7 @@ use App\Services\Intelligence\Adapters\TikTokAdapter;
 use App\Services\Intelligence\ContentSnapshotRecorder;
 use App\Services\Intelligence\CrossPlatformProfilerService;
 use App\Services\Intelligence\OAuthStateManager;
+use App\Services\Intelligence\PlatformSummaryBuilder;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -25,7 +26,8 @@ class MultiPlatformOAuthController extends Controller
         protected MetaInstagramAdapter $igAdapter,
         protected MetaFacebookAdapter $fbAdapter,
         protected TikTokAdapter $tiktokAdapter,
-        protected CrossPlatformProfilerService $profiler
+        protected CrossPlatformProfilerService $profiler,
+        protected PlatformSummaryBuilder $summaryBuilder
     ) {
     }
 
@@ -39,31 +41,7 @@ class MultiPlatformOAuthController extends Controller
 
         $platformSummaries = [];
         foreach (self::SUPPORTED as $plat) {
-            $platItems = ContentItem::where('user_id', $userId)
-                ->where('platform', $plat)
-                ->where('ownership_scope', 'owned')
-                ->orderByDesc('published_at')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get();
-
-            $platformSummaries[$plat] = [
-                'items_count'    => $platItems->count(),
-                'views_count'    => $platItems->whereNotNull('latest_views')->count(),
-                'total_views'    => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_views ?? 0)),
-                'total_likes'    => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_likes ?? 0)),
-                'total_comments' => (int) $platItems->sum(fn (ContentItem $i) => (int) ($i->latest_comments ?? 0)),
-                'recent_items'   => $platItems->take(5)->map(fn (ContentItem $i) => [
-                    'id'           => $i->id,
-                    'title'        => $i->title_or_caption,
-                    'url'          => $i->url,
-                    'format'       => $i->format,
-                    'views'        => $i->latest_views,
-                    'likes'        => $i->latest_likes,
-                    'comments'     => $i->latest_comments,
-                    'published_at' => $i->published_at?->toIso8601String(),
-                ])->values(),
-            ];
+            $platformSummaries[$plat] = $this->summaryBuilder->build($userId, $plat);
         }
 
         return response()->json([

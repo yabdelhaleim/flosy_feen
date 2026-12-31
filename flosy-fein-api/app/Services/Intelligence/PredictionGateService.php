@@ -51,19 +51,38 @@ class PredictionGateService
             ->whereNotNull('latest_views')
             ->count();
 
-        $longCount = ContentItem::where('user_id', $userId)
-            ->where('platform', $platform)
-            ->where('ownership_scope', 'owned')
-            ->where('format', 'long')
-            ->whereNotNull('latest_views')
-            ->count();
-        $shortCount = ContentItem::where('user_id', $userId)
-            ->where('platform', $platform)
-            ->where('ownership_scope', 'owned')
-            ->where('format', 'short')
-            ->whereNotNull('latest_views')
-            ->count();
-        $formatMinBucket = min($longCount, $shortCount);
+        if ($platform === 'youtube') {
+            $longCount = ContentItem::where('user_id', $userId)
+                ->where('platform', $platform)
+                ->where('ownership_scope', 'owned')
+                ->where('format', 'long')
+                ->whereNotNull('latest_views')
+                ->count();
+            $shortCount = ContentItem::where('user_id', $userId)
+                ->where('platform', $platform)
+                ->where('ownership_scope', 'owned')
+                ->where('format', 'short')
+                ->whereNotNull('latest_views')
+                ->count();
+            $formatMinBucket = min($longCount, $shortCount);
+            $formatLabel = "متاح {$longCount} طويل و{$shortCount} قصير (المطلوب {$reqFormat} لكل صيغة)";
+        } else {
+            $fmtCounts = ContentItem::where('user_id', $userId)
+                ->where('platform', $platform)
+                ->where('ownership_scope', 'owned')
+                ->whereNotIn('format', ['unknown'])
+                ->whereNotNull('latest_views')
+                ->selectRaw('format, COUNT(*) as cnt')
+                ->groupBy('format')
+                ->orderByDesc('cnt')
+                ->pluck('cnt', 'format')
+                ->all();
+            $topCounts = array_values($fmtCounts);
+            $firstCnt = (int) ($topCounts[0] ?? 0);
+            $secondCnt = (int) ($topCounts[1] ?? 0);
+            $formatMinBucket = min($firstCnt, $secondCnt);
+            $formatLabel = "متاح {$firstCnt} و{$secondCnt} لأكثر صيغتين نشراً (المطلوب {$reqFormat} لكل صيغة)";
+        }
 
         $countOutcome = ContentRecommendation::where('user_id', $userId)
             ->where('status', 'published')
@@ -73,7 +92,7 @@ class PredictionGateService
         return [
             'best_time' => $this->formatGate($enabled, $count24h, $reqBestTime, "متاح {$count24h}/{$reqBestTime} فيديو ببيانات 24 ساعة وتوقيت موثق"),
             'topic'     => $this->formatGate($enabled, $countTopic, $reqTopic, "متاح {$countTopic}/{$reqTopic} فيديو منشور لتحليل أداء المواضيع"),
-            'format'    => $this->formatGate($enabled, $formatMinBucket, $reqFormat, "متاح {$longCount} طويل و{$shortCount} قصير (المطلوب {$reqFormat} لكل صيغة)"),
+            'format'    => $this->formatGate($enabled, $formatMinBucket, $reqFormat, $formatLabel),
             'outcome'   => $this->formatGate($enabled, $countOutcome, $reqOutcome, "متاح {$countOutcome}/{$reqOutcome} توصية منشورة ومقيّمة بعد 7 أيام"),
         ];
     }

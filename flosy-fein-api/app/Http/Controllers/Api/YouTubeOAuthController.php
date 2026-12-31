@@ -9,6 +9,7 @@ use App\Models\PlatformConnection;
 use App\Services\Intelligence\Adapters\YouTubeAnalyticsAdapter;
 use App\Services\Intelligence\ContentSnapshotRecorder;
 use App\Services\Intelligence\OAuthStateManager;
+use App\Services\Intelligence\PlatformSummaryBuilder;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -19,7 +20,8 @@ class YouTubeOAuthController extends Controller
     public function __construct(
         protected OAuthStateManager $stateManager,
         protected YouTubeAnalyticsAdapter $analytics,
-        protected ContentSnapshotRecorder $recorder
+        protected ContentSnapshotRecorder $recorder,
+        protected PlatformSummaryBuilder $summaryBuilder
     ) {
     }
 
@@ -173,13 +175,7 @@ class YouTubeOAuthController extends Controller
             ')
             ->first();
 
-        $ytItems = ContentItem::where('user_id', $userId)
-            ->where('platform', 'youtube')
-            ->where('ownership_scope', 'owned')
-            ->orderByDesc('published_at')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get();
+        $contentSummary = $this->summaryBuilder->build($userId, 'youtube');
 
         return response()->json([
             'status' => 'success',
@@ -191,22 +187,7 @@ class YouTubeOAuthController extends Controller
                     'total_impressions' => (int) ($analyticsSummary->total_impressions ?? 0),
                     'avg_watch_sec'     => $analyticsSummary && $analyticsSummary->avg_watch_sec !== null ? round((float) $analyticsSummary->avg_watch_sec, 1) : null,
                 ],
-                'content_summary' => [
-                    'items_count'    => $ytItems->count(),
-                    'total_views'    => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_views ?? 0)),
-                    'total_likes'    => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_likes ?? 0)),
-                    'total_comments' => (int) $ytItems->sum(fn (ContentItem $i) => (int) ($i->latest_comments ?? 0)),
-                    'recent_items'   => $ytItems->take(5)->map(fn (ContentItem $i) => [
-                        'id'           => $i->id,
-                        'title'        => $i->title_or_caption,
-                        'url'          => $i->url,
-                        'format'       => $i->format,
-                        'views'        => $i->latest_views,
-                        'likes'        => $i->latest_likes,
-                        'comments'     => $i->latest_comments,
-                        'published_at' => $i->published_at?->toIso8601String(),
-                    ])->values(),
-                ],
+                'content_summary' => $contentSummary,
             ],
         ]);
     }

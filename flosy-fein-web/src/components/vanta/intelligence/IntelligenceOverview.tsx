@@ -6,6 +6,7 @@ import { formatDateArabic, formatNumber } from "@/lib/formatters";
 import { extractQuickTopic } from "@/lib/taskLinks";
 import { Badge, BarRow, ProgressBar, RingGauge, Skeleton } from "@/components/ui";
 import { WaveDivider } from "@/components/vanta/WaveDivider";
+import { PlatformAlgorithmCard } from "@/components/vanta/intelligence/PlatformAlgorithmCard";
 import {
   Briefcase,
   ChevronDown,
@@ -468,6 +469,24 @@ export function IntelligenceOverview({
           </section>
         );
       })}
+
+      {/* 2.5. بطاقة ذكاء الخوارزمية الخاصة بالمنصة المختارة */}
+      {selectedPlatform === "youtube" && activeYtConn && ytContentSummary?.items_count > 0 && (
+        <PlatformAlgorithmCard
+          platform="youtube"
+          summary={ytContentSummary}
+          ytAvgCtr={ytSummary?.avg_ctr ?? null}
+          ytAvgWatchSec={ytSummary?.avg_watch_sec ?? null}
+        />
+      )}
+      {selectedPlatform !== "all" &&
+        selectedPlatform !== "youtube" &&
+        (mpSummaries?.[selectedPlatform]?.items_count || 0) > 0 && (
+          <PlatformAlgorithmCard
+            platform={selectedPlatform}
+            summary={mpSummaries[selectedPlatform]}
+          />
+        )}
 
       {/* 3. تشخيص سريع (بطاقة واحدة واضحة) */}
       {predictions && funnel?.diagnosis && (

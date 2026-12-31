@@ -320,7 +320,7 @@ class BestTimePredictorService
         $items = ContentItem::where('user_id', $userId)
             ->where('platform', $platform)
             ->where('ownership_scope', 'owned')
-            ->whereIn('format', ['short', 'long'])
+            ->whereIn('format', ['short', 'long', 'reel', 'carousel', 'video', 'static'])
             ->whereNotNull('latest_views')
             ->orderBy('published_at', 'asc')
             ->limit(150)
