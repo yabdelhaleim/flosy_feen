@@ -76,13 +76,14 @@ class MultiPlatformOAuthController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'إعدادات Meta OAuth غير مكتملة.'], 422);
             }
             $scopes = $platform === 'instagram'
-                ? 'instagram_basic,instagram_manage_insights,pages_show_list'
+                ? 'instagram_basic,instagram_manage_insights,pages_show_list,pages_read_engagement'
                 : 'pages_show_list,pages_read_engagement,read_insights';
             $authUrl = 'https://www.facebook.com/v21.0/dialog/oauth?' . http_build_query([
                 'client_id'     => $appId,
                 'redirect_uri'  => $redirectUri,
                 'scope'         => $scopes,
                 'response_type' => 'code',
+                'auth_type'     => 'rerequest',
                 'state'         => $state,
             ]);
         }
@@ -283,7 +284,7 @@ class MultiPlatformOAuthController extends Controller
     private function resolveVerifiedMetaAccount(string $platform, string $accessToken, ?string $requestedId): ?array
     {
         $fields = $platform === 'instagram'
-            ? 'id,name,username,instagram_business_account{id,username,name}'
+            ? 'id,name,username,instagram_business_account{id,username,name},connected_instagram_account{id,username,name}'
             : 'id,name,username';
 
         $res = Http::timeout(8)->get('https://graph.facebook.com/v21.0/me/accounts', [
@@ -304,13 +305,17 @@ class MultiPlatformOAuthController extends Controller
                     'account_name'        => $page['name'] ?? null,
                     'account_handle'      => !empty($page['username']) ? '@' . ltrim((string) $page['username'], '@') : null,
                 ];
-            } elseif ($platform === 'instagram' && !empty($page['instagram_business_account']['id'])) {
-                $ig = $page['instagram_business_account'];
-                $candidates[] = [
-                    'external_account_id' => (string) $ig['id'],
-                    'account_name'        => $ig['name'] ?? ($ig['username'] ?? $page['name'] ?? null),
-                    'account_handle'      => !empty($ig['username']) ? '@' . ltrim((string) $ig['username'], '@') : null,
-                ];
+            } elseif ($platform === 'instagram') {
+                $ig = !empty($page['instagram_business_account']['id'])
+                    ? $page['instagram_business_account']
+                    : (!empty($page['connected_instagram_account']['id']) ? $page['connected_instagram_account'] : null);
+                if ($ig !== null) {
+                    $candidates[] = [
+                        'external_account_id' => (string) $ig['id'],
+                        'account_name'        => $ig['name'] ?? ($ig['username'] ?? $page['name'] ?? null),
+                        'account_handle'      => !empty($ig['username']) ? '@' . ltrim((string) $ig['username'], '@') : null,
+                    ];
+                }
             }
         }
 
